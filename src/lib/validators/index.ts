@@ -215,6 +215,8 @@ export const ingestBillSchema = z.object({
   labReportToken: z.string().max(32).optional(),
   /** the pre-booking the bill is issued from (0031) */
   prebookingId: z.string().max(40).optional(),
+  /** the referring doctor from Settings → Doctors (0037); absent = Self */
+  referredByDoctorId: z.string().max(40).optional(),
   clientCreatedAt: z.string(),
 })
   // A bill has to be for something. Either block alone is a real bill: a

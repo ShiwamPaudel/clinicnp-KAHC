@@ -195,7 +195,8 @@ export function ReportBody({ d }: { d: ReportViewData }) {
         <div>
           <Line label="Name" value={d.patient.name} />
           <Line label="Age / Gender" value={[d.patient.age, d.patient.gender].filter(Boolean).join(" / ")} />
-          <Line label="Referred by" value={d.order.referredBy} />
+          {/* the doctor picked on the bill; nobody chosen is Self (0037) */}
+          <Line label="Referred by" value={d.order.referredBy || "Self"} />
           <Line label="Patient No." value={d.patient.patientNo} />
           <Line label="Address" value={d.patient.address} />
         </div>

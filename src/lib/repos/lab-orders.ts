@@ -61,6 +61,8 @@ export interface OpenOrderContext {
   userId: string;
   /** the code the counter printed on the bill's QR, if it minted one */
   token: string | null | undefined;
+  /** the bill's referring doctor as billed (0037); '' = Self */
+  referredBy: string;
   serviceLines: { lineId: string; serviceId: string }[];
 }
 
@@ -177,8 +179,10 @@ export async function openLabOrderForBill(tx: Transaction, ctx: OpenOrderContext
     token = mintReportToken();
   }
 
-  const patient = await tx.execute({ sql: "SELECT referred_by FROM patients WHERE id = ?", args: [ctx.patientId] });
-  const referredBy = (patient.rows[0]?.referred_by as string | null) ?? "";
+  // The order's "Referred by" is the doctor picked on the bill (0037); none
+  // picked is Self, which the report prints for an empty value. It can still
+  // be corrected on the order page.
+  const referredBy = ctx.referredBy.trim();
 
   const nextNo = async (name: string): Promise<number> => {
     const r = await tx.execute({

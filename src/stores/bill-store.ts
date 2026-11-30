@@ -59,6 +59,8 @@ interface BillState {
   patient: AttachedPatient | null;
   /** an open visit today, if the counter attached the bill to one */
   visitId: string | null;
+  /** the referring doctor, "Ref. By" on the bill (0037); null = Self */
+  referredByDoctorId: string | null;
   patientName: string;
   paymentMethod: PaymentMethod;
   tenderedPaisa: number;
@@ -89,6 +91,7 @@ interface BillState {
   ) => void;
   setPatient: (patient: AttachedPatient | null) => void;
   setVisitId: (visitId: string | null) => void;
+  setReferredBy: (doctorId: string | null) => void;
   setQty: (lineId: string, qty: number) => void;
   cycleUnit: (lineId: string) => void;
   setUnit: (lineId: string, level: number) => void;
@@ -116,6 +119,7 @@ interface BillState {
     patient: AttachedPatient | null;
     patientName: string;
     visitId: string | null;
+    referredByDoctorId?: string | null;
   }) => void;
 }
 
@@ -157,6 +161,7 @@ export const useBillStore = create<BillState>((set) => ({
   serviceLines: [],
   patient: null,
   visitId: null,
+  referredByDoctorId: null,
   patientName: "",
   paymentMethod: "cash",
   tenderedPaisa: 0,
@@ -250,6 +255,7 @@ export const useBillStore = create<BillState>((set) => ({
     set({ patient, patientName: patient?.name ?? "" }),
 
   setVisitId: (visitId) => set({ visitId }),
+  setReferredBy: (referredByDoctorId) => set({ referredByDoctorId }),
 
   setQty: (lineId, qty) =>
     set((s) => ({
@@ -339,6 +345,7 @@ export const useBillStore = create<BillState>((set) => ({
       serviceLines: [],
       patient: null,
       visitId: null,
+      referredByDoctorId: null,
       patientName: "",
       paymentMethod: "cash",
       tenderedPaisa: 0,
@@ -349,13 +356,14 @@ export const useBillStore = create<BillState>((set) => ({
       activeLineId: null,
     }),
 
-  loadHeld: ({ lines, serviceLines, patient, patientName, visitId }) =>
+  loadHeld: ({ lines, serviceLines, patient, patientName, visitId, referredByDoctorId }) =>
     set({
       prebooking: null,
       lines,
       serviceLines,
       patient,
       visitId,
+      referredByDoctorId: referredByDoctorId ?? null,
       patientName: patient?.name ?? patientName,
       paymentMethod: "cash",
       tenderedPaisa: 0,

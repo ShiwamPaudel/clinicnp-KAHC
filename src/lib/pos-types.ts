@@ -141,6 +141,8 @@ export interface OutboxBill {
   labReportToken?: string;
   /** issued from a pre-booking: the server uses its advance (0031) */
   prebookingId?: string;
+  /** the referring doctor, "Ref. By" on the bill (0037); absent = Self */
+  referredByDoctorId?: string;
   clientCreatedAt: string;
   attempts: number;
   lastError?: string;
@@ -167,6 +169,8 @@ export interface HeldBill {
    */
   attachedPatient?: HeldAttachedPatient;
   visitId?: string;
+  /** the referring doctor picked before the bill was parked (0037) */
+  referredByDoctorId?: string;
 }
 
 /** Structurally the bill store's AttachedPatient, which lives client-side. */

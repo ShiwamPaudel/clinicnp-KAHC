@@ -19,10 +19,13 @@ export interface PrintLine {
   controlled: boolean;
 }
 
-/** A service line as printed. No batch, no expiry — a service has neither. */
+/**
+ * A service line as printed. No batch, no expiry — a service has neither.
+ * No doctor either: the line's doctor is kept for shares and reports, and the
+ * bill names the referring doctor once, at the top (owner, 2083-08-14).
+ */
 export interface PrintServiceLine {
   name: string;
-  doctorName: string;
   qty: number;
   ratePaisa: number;
   discountPaisa: number;
@@ -61,6 +64,8 @@ export interface PrintBill {
   provisional: boolean;
   /** "08-08-2083 / 4:00 PM": BS date, Nepal time (owner, 2083-08-08) */
   dateTime: string;
+  /** "Ref. By" under Date / Time: the referring doctor's name; '' prints "Self" (0037) */
+  referredBy: string;
   patientName: string;
   /** the registered patient, on a clinic or mixed bill */
   patient?: PrintPatient | null;

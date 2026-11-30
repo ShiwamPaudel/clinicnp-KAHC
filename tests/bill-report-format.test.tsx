@@ -43,11 +43,12 @@ function bill(o: Partial<PrintBill> = {}): PrintBill {
     invoiceLabel: "000003",
     provisional: false,
     dateTime: "08-08-2083 / 4:00 PM",
+    referredBy: "",
     patientName: "Ram Thapa",
     patient: { patientNo: 3, name: "Ram Thapa", ageSex: "52Y / Male" },
     serviceLines: [
       {
-        name: "Whole Body Check Up", doctorName: "", qty: 1, ratePaisa: 400000, discountPaisa: 0, amountPaisa: 400000,
+        name: "Whole Body Check Up", qty: 1, ratePaisa: 400000, discountPaisa: 0, amountPaisa: 400000,
         rateOverridden: false, followupNote: "", includes: ["Lipid Profile", "Liver Function Test", "Blood Grouping"],
       },
     ],
@@ -83,6 +84,19 @@ describe("the printed bill", () => {
     );
     expect(withDiscount).toContain("Discount − रू 400.00");
     expect(withDiscount).toContain("Rupees Three Thousand Six Hundred Only");
+  });
+
+  it("prints Ref. By under Date / Time: the referring doctor, or Self (0037)", () => {
+    expect(text(renderToStaticMarkup(<InvoiceA4 bill={bill()} />))).toMatch(/Date \/ Time 08-08-2083 \/ 4:00 PM Ref\. By Self/);
+    expect(text(renderToStaticMarkup(<InvoiceA4 bill={bill({ referredBy: "Dr. Sample Karki" })} />))).toContain(
+      "Ref. By Dr. Sample Karki",
+    );
+  });
+
+  it("has no Doctor column on the services (owner, 2083-08-14)", () => {
+    const html = renderToStaticMarkup(<InvoiceA4 bill={bill()} />);
+    expect(html).not.toContain("<th>Doctor</th>");
+    expect(html).toContain("<th>Service</th><th class=\"a4-r\">Qty</th>");
   });
 
   it("says who issued it", () => {
@@ -185,5 +199,13 @@ describe("the lab's notes (Settings, Lab report)", () => {
     expect(sheet).toMatch(/\.report-foot-fixed \{ display: block; position: fixed;[^}]*bottom: 0/);
     // the table's own footer stays, as the spacer that keeps results clear of it
     expect(sheet.slice(sheet.indexOf("<tfoot"), sheet.indexOf("</tfoot>"))).toContain('class="report-foot-flow"');
+  });
+});
+
+describe("Referred by on the report (0037)", () => {
+  it("prints Self when no doctor was picked on the bill", () => {
+    const d = view([result("Uric Acid")]);
+    const t = text(renderToStaticMarkup(<ReportBody d={{ ...d, order: { ...d.order, referredBy: "" } }} />));
+    expect(t).toContain("Referred by: Self");
   });
 });

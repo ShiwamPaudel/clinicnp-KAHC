@@ -20,7 +20,7 @@ product's name appears nowhere in ClinicNP (owner's instruction).
 | Report delivery | **A QR code on the bill**, printed only when the bill carries a lab test. No SMS, no email. |
 | The link | **Short** (`/r/<10 characters>`), opens the report **directly** — no phone check. Unguessable, and every view is logged. |
 | Dues | The QR link shows nothing until the bill is **fully paid**. Staff can still print inside ClinicNP. |
-| Referring doctor | **Typed name only** on the order and the report. No commission. |
+| Referring doctor | **Picked on the bill** from Settings → Doctors (never typed; 0037, owner 2083-08-14): printed as "Ref. By" under Date / Time on the bill and as "Referred by" on the report (copied to the order, still correctable on the order page); nobody picked prints **Self**. No commission. *(Was: a typed name, taken from the patient's form.)* |
 | Reference ranges | Entered by KAHC's **lab in-charge**. Never seeded, guessed or copied in (Rules §2.2). |
 | Sent-out tests | KAHC does **both**: its own laboratory, and some samples sent out (owner, 2083-08-03). **From Result entry, per test** (2083-08-04, 0027) — the counter-side send-out (`services.outsourced`, a partner picked at billing, `/sendout`) is retired; its old rows stay readable in statements and the books. |
 | What a laboratory charges | **Each outside laboratory has its own price list** (Settings → Outside labs → the lab). A test sent there appears on it by itself; the owner fills in the price (2083-08-04). |

@@ -73,6 +73,7 @@ export default async function BillDetailPage({
     provisional: bill.invoiceNo == null,
     // the bill's own date, and the time the counter made it (Nepal time)
     dateTime: [bsTextNumeric(bill.dateBs), time12(bill.createdAt)].filter(Boolean).join(" / "),
+    referredBy: bill.referredBy,
     patientName: bill.patientName,
     patient: bill.patientNo != null || bill.registeredName
       ? {
@@ -85,7 +86,6 @@ export default async function BillDetailPage({
       : null,
     serviceLines: bill.serviceLines.map((l) => ({
       name: l.name,
-      doctorName: l.doctorName,
       qty: l.qty,
       ratePaisa: l.ratePaisa,
       discountPaisa: l.discountPaisa,
@@ -178,6 +178,10 @@ export default async function BillDetailPage({
             )}
           </div>
         )}
+
+        <div className="text-[14px] text-sage-700">
+          Ref. By: <span className="font-medium">{bill.referredBy || "Self"}</span>
+        </div>
 
         {bill.serviceLines.length > 0 && (
           <section>

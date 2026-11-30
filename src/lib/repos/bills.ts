@@ -98,6 +98,8 @@ export interface IngestBillInput {
   labReportToken?: string | null;
   /** the pre-booking this bill is issued from (0031): its advance is used here */
   prebookingId?: string | null;
+  /** the referring doctor from Settings → Doctors (0037); absent = Self */
+  referredByDoctorId?: string | null;
   userId: string;
   clientCreatedAt: string;
 }
@@ -179,6 +181,22 @@ export async function ingestBill(input: IngestBillInput): Promise<IngestResult> 
   if (existing) return existing;
 
   const company = await getCompany();
+
+  // The referring doctor (0037), named as they are today so a later rename
+  // never changes this bill. A doctor the server does not know (removed
+  // while the bill sat in a queue) reads as Self rather than stranding it.
+  let referredByDoctorId: string | null = null;
+  let referredBy = "";
+  if (input.referredByDoctorId) {
+    const d = await db().execute({
+      sql: "SELECT id, name FROM doctors WHERE id = ?",
+      args: [input.referredByDoctorId],
+    });
+    if (d.rows[0]) {
+      referredByDoctorId = d.rows[0].id as string;
+      referredBy = d.rows[0].name as string;
+    }
+  }
 
   // Numbering always draws from the OPEN year (Architecture §2.4). A bill dated
   // inside a year that has been closed is refused; a bill dated in a year that
@@ -620,8 +638,9 @@ export async function ingestBill(input: IngestBillInput): Promise<IngestResult> 
               (id, invoice_no, fiscal_year_id, date_ad, date_bs, patient_name,
                subtotal_paisa, discount_paisa, vat_paisa, total_paisa,
                payment_method, tendered_paisa, status, user_id, client_created_at,
-               synced_at, patient_id, visit_id, kind, due_paisa, paid_now_method)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved', ?, ?, ?, ?, ?, ?, ?, ?)`,
+               synced_at, patient_id, visit_id, kind, due_paisa, paid_now_method,
+               referred_by_doctor_id, referred_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'saved', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         input.id,
         invoiceNo,
@@ -643,6 +662,8 @@ export async function ingestBill(input: IngestBillInput): Promise<IngestResult> 
         kind,
         sale.duePaisa,
         sale.paidNowMethod,
+        referredByDoctorId,
+        referredBy,
       ],
     });
 
@@ -740,6 +761,7 @@ export async function ingestBill(input: IngestBillInput): Promise<IngestResult> 
           dateBs: input.dateBs,
           userId: input.userId,
           token: input.labReportToken,
+          referredBy,
           serviceLines: resolvedServices.map((r) => ({ lineId: r.line.id, serviceId: r.line.serviceId })),
         })
       : null;
@@ -947,6 +969,8 @@ export interface BillDetail extends BillListRow {
   /** the registered patient's age on the bill's date, and sex: "Age / Gender" on the print */
   patientAgeShort: string;
   patientSex: "m" | "f" | "o" | null;
+  /** the referring doctor's name as billed (0037); '' = Self */
+  referredBy: string;
 }
 
 export async function getBillDetail(id: string): Promise<BillDetail | null> {
@@ -1083,6 +1107,7 @@ export async function getBillDetail(id: string): Promise<BillDetail | null> {
     tenderedPaisa: Number(h.tendered_paisa),
     creditSettledAt: (h.credit_settled_at as string | null) ?? null,
     userName: (h.user_name as string) ?? "",
+    referredBy: (h.referred_by as string | null) ?? "",
     lines,
     createdAt: (h.client_created_at as string | null) ?? (h.created_at as string | null) ?? "",
     patientAgeShort:

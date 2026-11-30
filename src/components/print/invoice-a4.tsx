@@ -86,6 +86,11 @@ export function InvoiceA4({ bill }: { bill: PrintBill }) {
             <span className="a4-k">Date / Time</span>
             {bill.dateTime}
           </div>
+          {/* the doctor who referred the patient; nobody chosen is Self (0037) */}
+          <div>
+            <span className="a4-k">Ref. By</span>
+            {bill.referredBy || "Self"}
+          </div>
         </div>
       </div>
 
@@ -96,7 +101,6 @@ export function InvoiceA4({ bill }: { bill: PrintBill }) {
             <tr>
               <th className="a4-num">#</th>
               <th>Service</th>
-              <th>Doctor</th>
               <th className="a4-r">Qty</th>
               <th className="a4-r">Rate</th>
               <th className="a4-r">Amount</th>
@@ -120,7 +124,6 @@ export function InvoiceA4({ bill }: { bill: PrintBill }) {
                     </div>
                   )}
                 </td>
-                <td>{l.doctorName || "-"}</td>
                 <td className="a4-r">{l.qty}</td>
                 <td className="a4-r">{formatPaisa(l.ratePaisa)}</td>
                 <td className="a4-r">{formatPaisa(l.amountPaisa)}</td>

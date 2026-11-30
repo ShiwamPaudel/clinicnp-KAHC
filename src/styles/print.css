@@ -124,7 +124,10 @@
   .invoice-a4 .a4-num {
     width: 6mm;
   }
-  .invoice-a4 .a4-r {
+  .invoice-a4 .a4-r,
+  /* the header's left alignment above outranked .a4-r, so Qty / Rate / Amount
+     headings sat left of their right-aligned figures (seen 2083-08-14) */
+  .invoice-a4 .a4-table th.a4-r {
     text-align: right;
     white-space: nowrap;
   }

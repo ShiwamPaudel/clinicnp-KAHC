@@ -101,6 +101,7 @@ export function billRequestBody(bill: OutboxBill): Record<string, unknown> {
     visitId: bill.visitId,
     labReportToken: bill.labReportToken,
     prebookingId: bill.prebookingId,
+    referredByDoctorId: bill.referredByDoctorId,
     clientCreatedAt: bill.clientCreatedAt,
   };
 }

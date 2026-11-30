@@ -52,6 +52,7 @@ import { BillTable, type PosConfig } from "@/components/pos/bill-table";
 import { PaymentPane, type PaymentPaneHandle } from "@/components/pos/payment-pane";
 import { BatchPicker } from "@/components/pos/batch-picker";
 import { ServiceLines } from "@/components/pos/service-lines";
+import { ReferredBy } from "@/components/pos/referred-by";
 import { PatientBar } from "@/components/pos/patient-bar";
 import { UnitPanel } from "@/components/pos/unit-panel";
 import { ShortcutSheet } from "@/components/pos/shortcut-sheet";
@@ -445,6 +446,7 @@ export function PosScreen({ config }: { config: PosConfig }) {
       visitId: s.visitId ?? undefined,
       labReportToken,
       prebookingId: s.prebooking?.id,
+      referredByDoctorId: s.referredByDoctorId ?? undefined,
       clientCreatedAt: nowIso,
       attempts: 0,
     };
@@ -468,6 +470,9 @@ export function PosScreen({ config }: { config: PosConfig }) {
         : `Slip ${id.slice(-6).toUpperCase()}`,
       provisional: !numbered,
       dateTime: `${bsTextNumeric(config.todayBsText)} / ${time12(new Date())}`,
+      referredBy: s.referredByDoctorId
+        ? doctors.find((d) => d.id === s.referredByDoctorId)?.name ?? ""
+        : "",
       patientName: s.patientName,
       patient: s.patient
         ? {
@@ -478,8 +483,6 @@ export function PosScreen({ config }: { config: PosConfig }) {
         : null,
       serviceLines: s.serviceLines.map((l) => ({
         name: l.name,
-        doctorName:
-          doctors.find((d) => d.id === l.doctorId)?.name ?? "",
         qty: l.qty,
         ratePaisa: l.ratePaisa,
         discountPaisa: l.discountPaisa,
@@ -555,6 +558,7 @@ export function PosScreen({ config }: { config: PosConfig }) {
           }
         : undefined,
       visitId: s.visitId ?? undefined,
+      referredByDoctorId: s.referredByDoctorId ?? undefined,
       serviceLines: s.serviceLines.map((l) => ({
         serviceId: l.serviceId,
         qty: l.qty,
@@ -638,6 +642,7 @@ export function PosScreen({ config }: { config: PosConfig }) {
         patient: bill.attachedPatient ?? null,
         patientName: bill.patientName,
         visitId: bill.visitId ?? null,
+        referredByDoctorId: bill.referredByDoctorId ?? null,
       });
       await refreshHeld();
       setShowHeld(false);
@@ -831,6 +836,12 @@ export function PosScreen({ config }: { config: PosConfig }) {
                 }}
                 openSignal={patientOpenSignal}
               />
+            </div>
+          )}
+          {/* every bill names who referred the patient; nobody is Self (0037) */}
+          {doctors.length > 0 && (
+            <div className="mt-3">
+              <ReferredBy doctors={doctors} />
             </div>
           )}
           <div className="mt-4 flex min-h-[160px] flex-col rounded-[10px] border border-line bg-cream-50 p-4">
