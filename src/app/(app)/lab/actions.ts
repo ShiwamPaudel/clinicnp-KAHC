@@ -266,7 +266,7 @@ const overrideSchema = z.object({
   text: z.string().max(120).optional(),
 });
 const rangeSchema = {
-  refText: z.string().max(200),
+  refText: z.string().max(1000, "Keep the reference text under 1,000 characters"),
   refLow: optNum,
   refHigh: optNum,
   criticalLow: optNum,

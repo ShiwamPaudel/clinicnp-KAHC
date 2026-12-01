@@ -68,6 +68,7 @@
 - 2083-08-07 C-036: typecheck clean, **59 files / 624 tests** green.
 - 2083-08-08 C-037: typecheck clean, **60 files / 633 tests** green, `pnpm build` passes on a scratch DB.
 - 2083-08-09: **0032 applied to KAHC** (owner allowed it; 32 migrations). Deploy this code only with 0032 in place: saving results writes `lab_orders.received_at`.
+- 2083-08-15 C-050: typecheck clean, **68 files / 699 tests** green; lab reference text limit 200 → 1,000 (D-236). No migration. **Deploy the code** for it to reach the clinic.
 - 2083-08-15 C-049: typecheck clean, **68 files / 699 tests** green; **rounding to the nearest rupee switched on in live** (D-235). No migration, no app code changed.
 - 2083-08-15 C-048: typecheck clean, **68 files / 695 tests** green; **0038 applied to KAHC** (owner allowed it; 38 migrations; backup `.backups/kahc-before-0038-2026-12-01T06-34-45-451Z.json.gz`). Deploy this code only with 0038 in place: Settings → Lab report reads `lab_settings.last_page_note`.
 - 2083-08-14 C-046: typecheck clean, **68 files / 690 tests** green; **0037 applied to KAHC** (owner allowed it; 37 migrations; backup `.backups/kahc-before-0037-2026-11-30T06-32-26-073Z.json.gz`). Deploy this code only with 0037 in place: every bill writes `bills.referred_by`.
@@ -372,6 +373,7 @@
 | D-233 | **A package's order on the bill is set by hand** (Lab → Packages, "Order on the bill"). Profiles and single tests share one `sort_order` sequence across `lab_test_group_profiles` and `lab_test_group_items` (`packageSortOrder` in `repos/lab-catalog.ts`; a tie puts the profile first); ticking appends to the list, ↑ / ↓ move an entry. `packageContentsByService` merges both by that number, so the counter's list and the reprint follow it; a single test already inside one of the package's profiles is still not listed on its own. A profile's own tests keep their picked order. **No migration, no data change:** packages saved before keep profiles then tests until someone reorders them. Same change as the NOA install (its commit 917c27a), applied here from the same code base | Owner, 2083-08-15: let the owner set the order a package's profiles and tests are listed in on the bill. |
 | D-234 | **A note under the signatures on the last page of a lab report** (0038: `lab_settings.last_page_note`, '' = none). Settings → Lab report gets a third box, "Last page, under the signatures" (1,000 characters). page_note (every page) and end_note (once after the last result, above the signatures) are unchanged. The repeating foot is drawn the same on every page, so when the note is set the report adds a copy of the foot (signatures, every-page note, the note, footer image) after the results; `report-last-page.tsx` lays the body into page-high columns to find how full the last page is and pushes the copy to the bottom of it, painted over the ordinary foot (A4 297 mm less the 7 mm bottom margin, 1.5 mm slack). A note that does not fit under the results starts a page of its own (that page has no letterhead). Empty: the report is exactly as before. Same change as the NOA install (its commit c13991e), applied here from the same code base | Owner, 2083-08-15: a third note in Settings → Lab report, printed once under the signature line of the last page. 0038 applied to live 2026-12-01 after backup `.backups/kahc-before-0038-2026-12-01T06-34-45-451Z.json.gz` (66 tables, 21,953 rows, matched after). |
 | D-235 | **Every bill total goes to the nearest rupee** (`company.rounding_on` = 1 on live, Settings → Company → "Round grand total to nearest rupee"). Already built, only switched off: `roundToRupee` (`lib/money.ts`, `Math.round` on rupees) at the counter in `billTotals` and again in `ingestBill` (`repos/bills.ts`); the difference posts to `sys:round_off` (Rounding). Under 50 paisa down, 50 and over up: 3,636.49 → 3,636; 3,479.60 → 3,480; 1,000.50 → 1,001; 1,000.49 → 1,000 (pinned in `bill-calc.test.ts`). Bills saved before keep their paisa (not rewritten). Saving Settings → Company writes no audit row, so the switch was written by hand: audit `settings.rounding` by admin. A counter picks it up when the billing screen is reloaded | Owner, 2083-08-15: "every bill total rounded to the nearest rupee: under 50 paisa goes down, 50 paisa and over goes up". Switched on live 2026-12-01 (was 0); no code change. |
+| D-236 | **A lab reference text can be 1,000 characters** (was 200): `rangeSchema.refText` in `lab/actions.ts`, message "Keep the reference text under 1,000 characters"; covers a test and each of its values ("Print as" on a numeric value, "Reference, as printed" otherwise, the multi-line `RangeText`). It was the only limit: `ref_text` is unbounded TEXT on `lab_tests`, `lab_test_parameters` and `lab_result_values` (0024), the textarea has no maxLength, the repo stores it as sent, the report prints it whole (pre-line). The age / sex override "Print as" stays at 120. No migration. Supersedes D-228's "200-character limit" | Owner, 2083-08-15: the lab writes notes in the reference text and cannot save past 200; raise it to 1,000. Reaches the clinic once the owner pushes and it deploys. |
 *(Add D-036+ as they happen. Assumptions use the `ASSUMPTION:` prefix.)*
 
 ---
@@ -1344,4 +1346,14 @@ already built and switched off: `company.rounding_on` (0001), `roundToRupee`
 **Live:** `rounding_on` read 0; one write batch set it to 1 with audit
 `settings.rounding` (admin, from false to true, the rule); read back 1, no other
 company column changed. Bills already saved were not touched.
+**Verified:** typecheck; full suite 699. Not pushed.
+
+### C-050  ·  2083-08-15  ·  Lab reference text up to 1,000 characters
+
+The lab writes notes in a test's reference text and could not save past 200
+(D-236). `rangeSchema.refText` raised to 1,000 with a message; it is spread into
+both the test and the value schema. Checked nothing else caps it: `ref_text` is
+TEXT in all three 0024 tables, no maxLength on `RangeText`, no slicing in
+`lab-catalog.ts` / `lab-orders.ts`, the report prints it whole. Override
+"Print as" left at 120. No migration; live database not touched.
 **Verified:** typecheck; full suite 699. Not pushed.
