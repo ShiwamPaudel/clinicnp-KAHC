@@ -5,6 +5,7 @@ import {
   lineBaseQty,
   linePreview,
   type BillLine,
+  type ServiceLine,
 } from "@/lib/bill-calc";
 import type { PosItem } from "@/lib/pos-types";
 
@@ -79,5 +80,39 @@ describe("bill-calc", () => {
     );
     // 3 * 1799 = 5397 -> rounds to 5400
     expect(t.totalPaisa).toBe(5400);
+  });
+});
+
+// The owner's rule (2083-08-15): the grand total goes to the nearest rupee,
+// under 50 paisa down, 50 paisa and over up.
+describe("bill-calc: grand total to the nearest rupee", () => {
+  function service(ratePaisa: number): ServiceLine {
+    return {
+      lineId: "s1",
+      serviceId: "svc1",
+      name: "Service",
+      groupId: "g1",
+      qty: 1,
+      ratePaisa,
+      rateOverridden: false,
+      discountPaisa: 0,
+      vatApplicable: false,
+      doctorId: null,
+      labPartnerId: null,
+      followupApplied: false,
+      followupNote: "",
+    };
+  }
+  const cfg = { vatRegistered: false, roundingOn: true };
+
+  it.each([
+    [363649, 363600], // 3,636.49 -> 3,636
+    [347960, 348000], // 3,479.60 -> 3,480
+    [100050, 100100], // 1,000.50 -> 1,001
+    [100049, 100000], // 1,000.49 -> 1,000
+  ])("%i paisa -> %i paisa", (rate, expected) => {
+    const t = billTotals([], 0, cfg, [service(rate)]);
+    expect(t.subtotalPaisa).toBe(rate);
+    expect(t.totalPaisa).toBe(expected);
   });
 });
