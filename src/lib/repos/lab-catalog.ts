@@ -618,6 +618,18 @@ export interface LabProfile {
   /** a package's profiles; always empty for a profile */
   profileIds: string[];
   profileNames: string[];
+  /**
+   * Everything in it, profiles and tests together, in the order the bill
+   * lists them (a package's order is set in Lab → Packages).
+   */
+  contents: PackageEntry[];
+}
+
+/** One line of a package: a profile or a single test. */
+export interface PackageEntry {
+  kind: "profile" | "test";
+  id: string;
+  name: string;
 }
 
 /** Profiles and packages; pass a kind for only one of them. */
@@ -631,16 +643,33 @@ export async function listProfiles(kind?: GroupKind): Promise<LabProfile[]> {
         ORDER BY g.name`,
     ),
     db().execute(
-      `SELECT i.group_id, i.test_id, t.name
+      `SELECT i.group_id, i.test_id, t.name, i.sort_order
          FROM lab_test_group_items i JOIN lab_tests t ON t.id = i.test_id
         ORDER BY i.sort_order`,
     ),
     db().execute(
-      `SELECT gp.group_id, gp.profile_id, g.name
+      `SELECT gp.group_id, gp.profile_id, g.name, gp.sort_order
          FROM lab_test_group_profiles gp JOIN lab_test_groups g ON g.id = gp.profile_id
         ORDER BY gp.sort_order`,
     ),
   ]);
+  // profiles and tests share one numbering; a tie puts the profile first
+  const contents = new Map<string, (PackageEntry & { sort: number; rank: number })[]>();
+  const addEntry = (groupId: string, e: PackageEntry & { sort: number; rank: number }) => {
+    const list = contents.get(groupId) ?? [];
+    list.push(e);
+    contents.set(groupId, list);
+  };
+  for (const i of inner.rows) {
+    addEntry(i.group_id as string, { kind: "profile", id: i.profile_id as string, name: i.name as string, sort: Number(i.sort_order), rank: 0 });
+  }
+  for (const i of items.rows) {
+    addEntry(i.group_id as string, { kind: "test", id: i.test_id as string, name: i.name as string, sort: Number(i.sort_order), rank: 1 });
+  }
+  const orderedContents = (groupId: string): PackageEntry[] =>
+    (contents.get(groupId) ?? [])
+      .sort((a, b) => a.sort - b.sort || a.rank - b.rank)
+      .map(({ kind, id, name }) => ({ kind, id, name }));
   const held = new Map<string, { ids: string[]; names: string[] }>();
   for (const i of inner.rows) {
     const m = held.get(i.group_id as string) ?? { ids: [], names: [] };
@@ -672,6 +701,7 @@ export async function listProfiles(kind?: GroupKind): Promise<LabProfile[]> {
     testNames: members.get(r.id as string)?.names ?? [],
     profileIds: held.get(r.id as string)?.ids ?? [],
     profileNames: held.get(r.id as string)?.names ?? [],
+    contents: orderedContents(r.id as string),
   }));
 }
 
@@ -686,8 +716,37 @@ export interface ProfileInput {
   testIds: string[];
   /** packages only: the profiles it holds */
   profileIds?: string[];
+  /**
+   * Packages only: profiles and tests together, in the order the bill lists
+   * them. Anything chosen but missing from it goes after, profiles first.
+   */
+  order?: { kind: "profile" | "test"; id: string }[];
   /** default "profile" */
   kind?: GroupKind;
+}
+
+/**
+ * Number a package's contents in one sequence: the given order first (only
+ * what is actually chosen, each once), then anything left, profiles first.
+ * Without an order this is profiles then tests, as packages always were.
+ */
+export function packageSortOrder(
+  profileIds: string[],
+  testIds: string[],
+  order: { kind: "profile" | "test"; id: string }[] = [],
+): { profiles: Map<string, number>; tests: Map<string, number> } {
+  const profiles = new Map<string, number>();
+  const tests = new Map<string, number>();
+  const chosenP = new Set(profileIds);
+  const chosenT = new Set(testIds);
+  let n = 0;
+  for (const o of order) {
+    if (o.kind === "profile" && chosenP.has(o.id) && !profiles.has(o.id)) profiles.set(o.id, n++);
+    if (o.kind === "test" && chosenT.has(o.id) && !tests.has(o.id)) tests.set(o.id, n++);
+  }
+  for (const id of profileIds) if (!profiles.has(id)) profiles.set(id, n++);
+  for (const id of testIds) if (!tests.has(id)) tests.set(id, n++);
+  return { profiles, tests };
 }
 
 export async function saveProfile(input: ProfileInput): Promise<{ id: string; previousRatePaisa: number | null }> {
@@ -725,6 +784,7 @@ export async function saveProfile(input: ProfileInput): Promise<{ id: string; pr
   if (existing && existing.kind !== kind) throw new LabCatalogProblem(`That is not a ${what}. Reload and try again.`);
   const id = existing?.id ?? ulid();
   const serviceId = existing?.serviceId ?? ulid();
+  const sorted = packageSortOrder(profileIds, testIds, kind === "package" ? input.order : []);
 
   const stmts: InStatement[] = [
     serviceStatements(
@@ -746,14 +806,16 @@ export async function saveProfile(input: ProfileInput): Promise<{ id: string; pr
         },
     { sql: "DELETE FROM lab_test_group_items WHERE group_id = ?", args: [id] },
     { sql: "DELETE FROM lab_test_group_profiles WHERE group_id = ?", args: [id] },
-    // a package lists its profiles first, then its single tests
-    ...profileIds.map((g, i) => ({
+    // A package numbers its profiles and tests in one sequence: the order the
+    // bill lists them, as arranged in Lab → Packages. A profile's own tests
+    // keep the order they were picked in.
+    ...profileIds.map((g) => ({
       sql: "INSERT INTO lab_test_group_profiles (id, group_id, profile_id, sort_order) VALUES (?, ?, ?, ?)",
-      args: [ulid(), id, g, i],
+      args: [ulid(), id, g, sorted.profiles.get(g)!],
     })),
     ...testIds.map((t, i) => ({
       sql: "INSERT INTO lab_test_group_items (id, group_id, test_id, sort_order) VALUES (?, ?, ?, ?)",
-      args: [ulid(), id, t, profileIds.length + i],
+      args: [ulid(), id, t, kind === "package" ? sorted.tests.get(t)! : i],
     })),
   ];
   await db().batch(stmts, "write");

@@ -366,6 +366,8 @@ export async function saveProfileAction(input: unknown): Promise<LabActionResult
 const packageSchema = profileSchema.extend({
   name: z.string().trim().min(2, "Give the package a name").max(160),
   profileIds: z.array(z.string()).max(60),
+  /** profiles and tests together, in the order the bill lists them */
+  order: z.array(z.object({ kind: z.enum(["profile", "test"]), id: z.string() })).max(140).optional(),
 });
 
 export async function savePackageAction(input: unknown): Promise<LabActionResult> {

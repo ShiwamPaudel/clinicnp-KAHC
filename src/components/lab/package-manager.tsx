@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Package, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Package, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { savePackageAction } from "@/app/(app)/lab/actions";
 import { formatPaisa, toPaisa, paisaToRupees } from "@/lib/money";
 import { strings } from "@/lib/strings";
-import type { LabProfile } from "@/lib/repos/lab-catalog";
+import type { LabProfile, PackageEntry } from "@/lib/repos/lab-catalog";
 
 interface TestOption {
   id: string;
@@ -35,6 +35,19 @@ interface Draft {
   vatApplicable: boolean;
   profileIds: string[];
   testIds: string[];
+  /** everything chosen, profiles and tests together, in the order the bill lists them */
+  order: Omit<PackageEntry, "name">[];
+}
+
+type Entry = Omit<PackageEntry, "name">;
+
+/** Move one entry up or down the list; nothing moves past either end. */
+function moveEntry(order: Entry[], index: number, by: -1 | 1): Entry[] {
+  const to = index + by;
+  if (to < 0 || to >= order.length) return order;
+  const next = [...order];
+  [next[index], next[to]] = [next[to]!, next[index]!];
+  return next;
 }
 
 /** How many different tests a package opens: its profiles' tests and its own, each once. */
@@ -65,6 +78,19 @@ export function PackageManager({
   const shownTests = useMemo(() => tests.filter((t) => t.name.toLowerCase().includes(q)), [tests, q]);
 
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  /** tick or untick: a newly chosen profile or test goes to the end of the order */
+  const toggleEntry = (f: Draft, kind: Entry["kind"], id: string): Partial<Draft> => {
+    const has = f.order.some((o) => o.kind === kind && o.id === id);
+    const order = has ? f.order.filter((o) => !(o.kind === kind && o.id === id)) : [...f.order, { kind, id }];
+    return kind === "profile"
+      ? { profileIds: toggle(f.profileIds, id), order }
+      : { testIds: toggle(f.testIds, id), order };
+  };
+  const nameOf = (e: Entry) =>
+    e.kind === "profile" ? profiles.find((p) => p.id === e.id)?.name ?? "" : tests.find((t) => t.id === e.id)?.name ?? "";
+  /** a single test already inside a chosen profile is not listed on its own on the bill */
+  const insideProfile = (f: Draft, testId: string) =>
+    profiles.find((p) => f.profileIds.includes(p.id) && p.testIds.includes(testId))?.name ?? null;
 
   function save() {
     if (!form) return;
@@ -81,6 +107,7 @@ export function PackageManager({
         vatApplicable: form.vatApplicable,
         profileIds: form.profileIds,
         testIds: form.testIds,
+        order: form.order,
       });
       if (res.ok) {
         toast.success(strings.saved);
@@ -96,7 +123,7 @@ export function PackageManager({
       <div className="mb-4 flex justify-end">
         <Button
           onClick={() =>
-            setForm({ name: "", shortCode: "", active: true, rate: "", vatApplicable: false, profileIds: [], testIds: [] })
+            setForm({ name: "", shortCode: "", active: true, rate: "", vatApplicable: false, profileIds: [], testIds: [], order: [] })
           }
         >
           <Plus className="h-4 w-4" />
@@ -125,9 +152,13 @@ export function PackageManager({
                   {p.shortCode && <div className="text-[12px] text-sage-500">{p.shortCode}</div>}
                 </TD>
                 <TD className="max-w-[460px] text-[13px] text-sage-700">
-                  {p.profileNames.length > 0 && <span className="font-medium text-sage-900">{p.profileNames.join(", ")}</span>}
-                  {p.profileNames.length > 0 && p.testNames.length > 0 && " · "}
-                  {p.testNames.join(", ")}
+                  {/* in the order the bill lists them; profiles in bold */}
+                  {p.contents.map((c, i) => (
+                    <span key={`${c.kind}-${c.id}`}>
+                      {i > 0 && ", "}
+                      {c.kind === "profile" ? <span className="font-medium text-sage-900">{c.name}</span> : c.name}
+                    </span>
+                  ))}
                 </TD>
                 <TD numeric>{testCount(p.profileIds, p.testIds, profiles)}</TD>
                 <TD numeric>{formatPaisa(p.ratePaisa)}</TD>
@@ -145,6 +176,7 @@ export function PackageManager({
                         vatApplicable: p.vatApplicable,
                         profileIds: p.profileIds,
                         testIds: p.testIds,
+                        order: p.contents.map(({ kind, id }) => ({ kind, id })),
                       })
                     }
                   >
@@ -219,7 +251,7 @@ export function PackageManager({
                       <input
                         type="checkbox"
                         checked={form.profileIds.includes(p.id)}
-                        onChange={() => set({ profileIds: toggle(form.profileIds, p.id) })}
+                        onChange={() => set(toggleEntry(form, "profile", p.id))}
                       />
                       {p.name}
                       <span className="text-[12px] text-sage-500">{p.testIds.length}</span>
@@ -236,13 +268,54 @@ export function PackageManager({
                       <input
                         type="checkbox"
                         checked={form.testIds.includes(t.id)}
-                        onChange={() => set({ testIds: toggle(form.testIds, t.id) })}
+                        onChange={() => set(toggleEntry(form, "test", t.id))}
                       />
                       {t.name}
                     </label>
                   ))}
                 </div>
               </div>
+            </div>
+
+            <div>
+              <div className="mb-1 text-[13px] font-semibold text-sage-900">Order on the bill</div>
+              {form.order.length === 0 ? (
+                <div className="rounded-[8px] border border-line p-3 text-[13px] text-sage-500">
+                  Tick profiles and tests above. They are listed under the package on the bill in this order.
+                </div>
+              ) : (
+                <ol className="flex flex-col divide-y divide-line rounded-[8px] border border-line">
+                  {form.order.map((e, i) => {
+                    const inside = e.kind === "test" ? insideProfile(form, e.id) : null;
+                    return (
+                      <li key={`${e.kind}-${e.id}`} className="flex items-center gap-2 px-2 py-1.5 text-[14px]">
+                        <span className="w-6 text-right font-mono text-[12px] text-sage-500">{i + 1}</span>
+                        <span className={e.kind === "profile" ? "font-medium text-sage-900" : "text-sage-800"}>{nameOf(e)}</span>
+                        <span className="text-[12px] text-sage-500">{e.kind === "profile" ? "Profile" : "Test"}</span>
+                        {inside && <span className="text-[12px] text-sage-500">· in {inside}, not listed on its own</span>}
+                        <span className="ml-auto flex gap-1">
+                          <Button
+                            variant="ghost"
+                            aria-label={`Move ${nameOf(e)} up`}
+                            disabled={i === 0}
+                            onClick={() => set({ order: moveEntry(form.order, i, -1) })}
+                          >
+                            <ArrowUp className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            aria-label={`Move ${nameOf(e)} down`}
+                            disabled={i === form.order.length - 1}
+                            onClick={() => set({ order: moveEntry(form.order, i, 1) })}
+                          >
+                            <ArrowDown className="h-4 w-4" />
+                          </Button>
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
             </div>
           </div>
         )}

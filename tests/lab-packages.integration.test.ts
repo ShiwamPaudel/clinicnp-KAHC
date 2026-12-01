@@ -212,4 +212,67 @@ describe("a test package", () => {
       saveProfile({ id: pkg!.id, name: "Whole Body Test", shortCode: "", departmentId: null, active: true, ratePaisa: 99900, vatApplicable: false, testIds: [ids.tsh!] }),
     ).rejects.toThrow(/not a profile/);
   });
+
+  it("lists its profiles and tests on the bill in the order set for it (owner, 2083-08-15)", async () => {
+    const { saveProfile, listProfiles } = await import("@/lib/repos/lab-catalog");
+    // CBC back to Haemoglobin + TLC (the test above cut it down), so each
+    // profile has a test of its own to open
+    await saveProfile({ id: ids.cbc!, name: "CBC", shortCode: "", departmentId: null, active: true, ratePaisa: 30000, vatApplicable: false, testIds: [ids.hb!, ids.tlc!] });
+    // a test first, then the profiles the other way round; Sugar fasting is
+    // inside Diabetes, so it is done there and not listed on its own
+    const { id } = await saveProfile({
+      kind: "package", name: "Ordered Check", shortCode: "", departmentId: null, active: true,
+      ratePaisa: 50000, vatApplicable: false,
+      profileIds: [ids.cbc!, ids.diab!], testIds: [ids.tsh!, ids.sugar!],
+      order: [
+        { kind: "test", id: ids.tsh! }, { kind: "profile", id: ids.diab! },
+        { kind: "test", id: ids.sugar! }, { kind: "profile", id: ids.cbc! },
+      ],
+    });
+    const pkg = (await listProfiles("package")).find((p) => p.id === id)!;
+    expect(pkg.contents.map((c) => c.name)).toEqual(["TSH", "Diabetes", "Sugar fasting", "CBC"]);
+
+    const { listPosServices } = await import("@/lib/repos/services");
+    expect((await listPosServices()).find((s) => s.id === pkg.serviceId)!.includes).toEqual(["TSH", "Diabetes", "CBC"]);
+
+    // the reprint follows the same order
+    const { ingestBill, getBillDetail } = await import("@/lib/repos/bills");
+    const billId = ulid();
+    await ingestBill({
+      id: billId, dateBs: TODAY_BS, dateAd: TODAY_AD, patientName: "", paymentMethod: "cash", tenderedPaisa: 0,
+      billDiscountPaisa: 0, lines: [],
+      serviceLines: [{
+        id: ulid(), serviceId: pkg.serviceId, qty: 1, ratePaisa: 50000, rateOverridden: false, discountPaisa: 0,
+        doctorId: null, labPartnerId: null, followupApplied: false,
+      }],
+      patientId, userId: "u1", clientCreatedAt: new Date().toISOString(),
+    });
+    expect((await getBillDetail(billId))!.serviceLines[0]!.includes).toEqual(["TSH", "Diabetes", "CBC"]);
+
+    // moved again: saved in the new order
+    await saveProfile({
+      id, kind: "package", name: "Ordered Check", shortCode: "", departmentId: null, active: true,
+      ratePaisa: 50000, vatApplicable: false,
+      profileIds: [ids.cbc!, ids.diab!], testIds: [ids.tsh!, ids.sugar!],
+      order: [
+        { kind: "profile", id: ids.cbc! }, { kind: "test", id: ids.tsh! },
+        { kind: "profile", id: ids.diab! }, { kind: "test", id: ids.sugar! },
+      ],
+    });
+    expect((await listPosServices()).find((s) => s.id === pkg.serviceId)!.includes).toEqual(["CBC", "TSH", "Diabetes"]);
+  });
+});
+
+describe("packageSortOrder", () => {
+  it("numbers the given order first, then anything left, profiles first; ignores what is not chosen", async () => {
+    const { packageSortOrder } = await import("@/lib/repos/lab-catalog");
+    const r = packageSortOrder(["p1", "p2"], ["t1", "t2"], [
+      { kind: "test", id: "t2" }, { kind: "profile", id: "gone" }, { kind: "test", id: "t2" }, { kind: "profile", id: "p2" },
+    ]);
+    expect([...r.tests]).toEqual([["t2", 0], ["t1", 3]]);
+    expect([...r.profiles]).toEqual([["p2", 1], ["p1", 2]]);
+    // no order: profiles, then tests, as packages always were
+    const plain = packageSortOrder(["p1"], ["t1"]);
+    expect([plain.profiles.get("p1"), plain.tests.get("t1")]).toEqual([0, 1]);
+  });
 });

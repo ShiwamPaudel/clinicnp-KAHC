@@ -45,6 +45,10 @@ product's name appears nowhere in ClinicNP (owner's instruction).
    (`lab_test_group_profiles`) and single tests; billed, it opens every test in
    it once — a profile's tests under the profile's name, its single tests on
    their own — and a test both in a profile and on its own is done once.
+   Its profiles and single tests share one `sort_order` sequence, arranged
+   with ↑ / ↓ under "Order on the bill" in Lab → Packages (D-233); the bill
+   (counter and reprint) lists them in that order. Packages saved before keep
+   profiles then tests until someone reorders them.
 4. Cancelling the bill cancels the order. A sale return of a lab line cancels
    its tests. A test already **sent to another laboratory** stays sent in both
    cases: the sample has gone, and that laboratory's charge is still owed.

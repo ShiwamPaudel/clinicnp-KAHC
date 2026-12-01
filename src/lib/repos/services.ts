@@ -332,14 +332,14 @@ export async function packageIncludesByService(): Promise<Map<string, string[]>>
 export async function packageContentsByService(): Promise<Map<string, { name: string; billedOnly: boolean }[]>> {
   const [profiles, singles, inProfiles] = await Promise.all([
     db().execute(
-      `SELECT pkg.service_id, pg.name FROM lab_test_groups pkg
+      `SELECT pkg.service_id, pg.name, gp.sort_order FROM lab_test_groups pkg
          JOIN lab_test_group_profiles gp ON gp.group_id = pkg.id
          JOIN lab_test_groups pg ON pg.id = gp.profile_id
         WHERE pkg.kind = 'package'
         ORDER BY gp.sort_order, pg.name`,
     ),
     db().execute(
-      `SELECT pkg.service_id, t.id AS test_id, t.name, t.result_type FROM lab_test_groups pkg
+      `SELECT pkg.service_id, t.id AS test_id, t.name, t.result_type, i.sort_order FROM lab_test_groups pkg
          JOIN lab_test_group_items i ON i.group_id = pkg.id
          JOIN lab_tests t ON t.id = i.test_id
         WHERE pkg.kind = 'package'
@@ -353,17 +353,33 @@ export async function packageContentsByService(): Promise<Map<string, { name: st
     ),
   ]);
   const covered = new Set(inProfiles.rows.map((r) => `${r.service_id as string}|${r.test_id as string}`));
-  const out = new Map<string, { name: string; billedOnly: boolean }[]>();
-  const add = (serviceId: string, name: string, billedOnly: boolean) => {
-    const list = out.get(serviceId) ?? [];
-    list.push({ name, billedOnly });
-    out.set(serviceId, list);
+  // Profiles and single tests share one numbering, set in Lab → Packages, so
+  // the bill lists them in the order the owner arranged (a tie: profile first).
+  const collected = new Map<string, { name: string; billedOnly: boolean; sort: number; rank: number }[]>();
+  const add = (serviceId: string, e: { name: string; billedOnly: boolean; sort: number; rank: number }) => {
+    const list = collected.get(serviceId) ?? [];
+    list.push(e);
+    collected.set(serviceId, list);
   };
-  for (const r of profiles.rows) add(r.service_id as string, r.name as string, false);
+  for (const r of profiles.rows) {
+    add(r.service_id as string, { name: r.name as string, billedOnly: false, sort: Number(r.sort_order), rank: 0 });
+  }
   for (const r of singles.rows) {
     if (!covered.has(`${r.service_id as string}|${r.test_id as string}`)) {
-      add(r.service_id as string, r.name as string, (r.result_type as string) === "none");
+      add(r.service_id as string, {
+        name: r.name as string,
+        billedOnly: (r.result_type as string) === "none",
+        sort: Number(r.sort_order),
+        rank: 1,
+      });
     }
+  }
+  const out = new Map<string, { name: string; billedOnly: boolean }[]>();
+  for (const [serviceId, list] of collected) {
+    out.set(
+      serviceId,
+      list.sort((a, b) => a.sort - b.sort || a.rank - b.rank).map(({ name, billedOnly }) => ({ name, billedOnly })),
+    );
   }
   return out;
 }
