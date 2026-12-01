@@ -20,6 +20,7 @@ export interface ReportSettingsValue {
   marginXMm: number;
   pageNote: string;
   endNote: string;
+  lastPageNote: string;
 }
 
 export interface SignatoryValue {
@@ -82,6 +83,7 @@ export function ReportSettings({ initial, signatories }: { initial: ReportSettin
         marginXMm: Math.trunc(Number(v.x) || 0),
         pageNote: v.pageNote,
         endNote: v.endNote,
+        lastPageNote: v.lastPageNote,
       });
       if (res.ok) {
         toast.success(strings.saved);
@@ -121,7 +123,7 @@ export function ReportSettings({ initial, signatories }: { initial: ReportSettin
 
       <section className="rounded-[10px] border border-line bg-cream-50 p-4">
         <h2 className="mb-3 text-[16px] font-semibold text-sage-900">Notes on the report</h2>
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-3">
           <Field label="On every page" hint="Printed at the foot of every page, under the signatures">
             <textarea
               value={v.pageNote}
@@ -137,6 +139,15 @@ export function ReportSettings({ initial, signatories }: { initial: ReportSettin
               rows={3}
               maxLength={2000}
               onChange={(e) => setV({ ...v, endNote: e.target.value })}
+              className={NOTE_CLASS}
+            />
+          </Field>
+          <Field label="Last page, under the signatures" hint="Printed once, under the signatures on the last page. A disclaimer goes here">
+            <textarea
+              value={v.lastPageNote}
+              rows={3}
+              maxLength={1000}
+              onChange={(e) => setV({ ...v, lastPageNote: e.target.value })}
               className={NOTE_CLASS}
             />
           </Field>

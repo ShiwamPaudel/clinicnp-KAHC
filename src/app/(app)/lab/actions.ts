@@ -445,6 +445,7 @@ const labSettingsSchema = z.object({
   marginXMm: z.number().int().min(0).max(40),
   pageNote: z.string().max(400, "Keep the note on every page under 400 characters"),
   endNote: z.string().max(2000, "Keep the note at the end under 2,000 characters"),
+  lastPageNote: z.string().max(1000, "Keep the note on the last page under 1,000 characters").default(""),
 });
 
 export async function saveLabSettingsAction(input: unknown): Promise<LabActionResult> {

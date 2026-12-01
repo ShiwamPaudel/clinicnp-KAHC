@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { flagSymbol } from "@/lib/lab-flags";
+import { LastPagePlacer } from "@/components/lab/report-last-page";
 import type { OrderResult, ResultValueView } from "@/lib/repos/lab-orders";
 
 /**
@@ -18,6 +19,8 @@ export interface ReportViewData {
   /** Settings → Lab report (0034): at the foot of every page, and once at the end */
   pageNote: string;
   endNote: string;
+  /** Settings → Lab report (0038): under the signatures, on the last page only */
+  lastPageNote?: string;
   patient: { name: string; patientNo: string; age: string; gender: string; phone: string; address: string };
   /** dates as printed, "08-08-2083 / 4:00 PM"; empty prints "-" */
   order: { orderNo: string; invoiceLabel: string; referredBy: string; collectedOn: string; receivedOn: string; releasedOn: string };
@@ -60,6 +63,19 @@ export function ReportPageNote({ d }: { d: ReportViewData }) {
   return (
     <div style={{ padding: `1mm ${d.margins.xMm + 4}mm 0`, textAlign: "center", fontSize: 10.5, color: INK, whiteSpace: "pre-line" }}>
       {d.pageNote}
+    </div>
+  );
+}
+
+/** The lab's note under the signatures on the last page only (0038). */
+export function ReportLastPageNote({ d }: { d: ReportViewData }) {
+  if (!d.lastPageNote) return null;
+  return (
+    <div
+      className="report-last-note"
+      style={{ padding: `1mm ${d.margins.xMm + 4}mm 0`, fontSize: 10.5, color: INK, whiteSpace: "pre-line" }}
+    >
+      {d.lastPageNote}
     </div>
   );
 }
@@ -369,8 +385,9 @@ export function ReportSheet({ d, showHeader = true, showFooter = true }: { d: Re
       </div>
     </>
   );
+  const lastNote = Boolean(d.lastPageNote);
   return (
-    <div className="lab-a4" style={{ background: "#fff", color: INK, width: "210mm", margin: "0 auto" }}>
+    <div className={lastNote ? "lab-a4 has-last-note" : "lab-a4"} style={{ background: "#fff", color: INK, width: "210mm", margin: "0 auto" }}>
       {/*
         The footer sits at the foot of every printed page, the last one too
         (owner, 2083-08-09). Printed, a fixed copy is drawn at the bottom of
@@ -383,6 +400,16 @@ export function ReportSheet({ d, showHeader = true, showFooter = true }: { d: Re
         @media print {
           .lab-a4 .report-foot-fixed { display: block; position: fixed; left: 0; right: 0; bottom: 0; background: #fff; }
           .lab-a4 .report-foot-flow, .lab-a4 .report-foot-flow * { visibility: hidden !important; }
+        }
+        /* With a last-page note (0038): on screen the foot with the note
+           replaces the ordinary one; printed, it is pushed to the bottom of the
+           last page (report-last-page.tsx) and painted over the ordinary foot. */
+        .lab-a4 .report-last-wrap { position: relative; z-index: 1; background: #fff; }
+        @media screen { .lab-a4.has-last-note .report-foot-flow { display: none; } }
+        @media print {
+          .lab-a4 .report-last-wrap { margin-top: calc(-1 * var(--report-foot-mm, 0mm)); break-inside: avoid; }
+          .lab-a4 .report-last-spacer { height: var(--report-last-spacer, 0mm); }
+          .lab-a4.report-last-own-page .report-last-wrap { margin-top: 0; break-before: page; }
         }
       `}</style>
       <div className="report-foot-fixed" aria-hidden="true">
@@ -407,12 +434,26 @@ export function ReportSheet({ d, showHeader = true, showFooter = true }: { d: Re
         </tfoot>
         <tbody>
           <tr>
-            <td style={{ padding: `3mm ${d.margins.xMm}mm` }}>
+            <td className="report-body-cell" style={{ padding: `3mm ${d.margins.xMm}mm` }}>
               <ReportBody d={d} />
             </td>
           </tr>
         </tbody>
       </table>
+      {lastNote && (
+        <div className="report-last-wrap">
+          <div className="report-last-spacer" />
+          <div className="report-last-foot">
+            <ReportSignatures d={d} />
+            <ReportPageNote d={d} />
+            <ReportLastPageNote d={d} />
+            <div style={{ minHeight: `${d.margins.bottomMm}mm` }}>
+              <ReportFooter d={d} show={showFooter} />
+            </div>
+          </div>
+          <LastPagePlacer />
+        </div>
+      )}
     </div>
   );
 }

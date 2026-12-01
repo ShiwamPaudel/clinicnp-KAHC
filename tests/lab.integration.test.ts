@@ -307,3 +307,15 @@ describe("a refunded lab test", () => {
     expect(samples.some((s) => s.orderId === order.id)).toBe(false);
   });
 });
+
+describe("the report notes in Settings → Lab report (0034, 0038)", () => {
+  it("keeps the note for the last page alongside the other two", async () => {
+    const { getLabSettings, saveLabSettings } = await import("@/lib/repos/lab-report");
+    const before = await getLabSettings();
+    await saveLabSettings({ ...before, pageNote: " Every page. ", endNote: "At the end.", lastPageNote: " DISCLAIMER: sample.\nSecond line. " });
+    const after = await getLabSettings();
+    expect([after.pageNote, after.endNote, after.lastPageNote]).toEqual(["Every page.", "At the end.", "DISCLAIMER: sample.\nSecond line."]);
+    await saveLabSettings(before);
+    expect((await getLabSettings()).lastPageNote).toBe("");
+  });
+});

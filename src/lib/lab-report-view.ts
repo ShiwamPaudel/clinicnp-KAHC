@@ -30,6 +30,7 @@ export async function toReportView(data: ReportData, origin: string, pendingNote
     margins: data.margins,
     pageNote: data.pageNote,
     endNote: data.endNote,
+    lastPageNote: data.lastPageNote,
     patient: {
       name: o.patient.name,
       patientNo,

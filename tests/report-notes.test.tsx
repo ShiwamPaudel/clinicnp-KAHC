@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ReportBody, type ReportViewData } from "@/components/lab/report-sheet";
+import { ReportBody, ReportSheet, type ReportViewData } from "@/components/lab/report-sheet";
 import type { OrderResult, ResultValueView } from "@/lib/repos/lab-orders";
 import type { ResultFlag } from "@/lib/lab-flags";
 
@@ -153,5 +153,35 @@ describe("the method (owner, 2083-08-09)", () => {
   it("keeps a box on one page when it fits, so no test is cut from its profile", () => {
     const html = renderToStaticMarkup(<ReportBody d={view([result("TLC", { groupName: "CBC", method: "Cell Counter" })])} />);
     expect(html).toMatch(/data-box="CBC" style="[^"]*break-inside:avoid/);
+  });
+});
+
+describe("the note on the last page, under the signatures (0038)", () => {
+  const signed = (o: Partial<ReportViewData>): ReportViewData => ({
+    ...view([result("TSH")]),
+    pageNote: "Every page note.",
+    signatories: [{ id: "s1", name: "Sample Signer", description: "Lab in-charge", image: "" }],
+    ...o,
+  });
+
+  it("follows the signatures and the every-page note in the last page's foot, once", () => {
+    const html = renderToStaticMarkup(<ReportSheet d={signed({ lastPageNote: "DISCLAIMER: sample text." })} />);
+    expect(html.split("DISCLAIMER: sample text.").length - 1).toBe(1);
+    const foot = at(html, 'class="report-last-foot"');
+    expect(at(html, "DISCLAIMER: sample text.")).toBeGreaterThan(foot);
+    // inside that foot: signatures, then the every-page note, then the disclaimer
+    const sigInFoot = html.indexOf("Sample Signer", foot);
+    const noteInFoot = html.indexOf("Every page note.", foot);
+    expect(sigInFoot).toBeGreaterThan(foot);
+    expect(noteInFoot).toBeGreaterThan(sigInFoot);
+    expect(at(html, "DISCLAIMER: sample text.")).toBeGreaterThan(noteInFoot);
+    // the repeated foot on every page does not carry it
+    expect(html.indexOf("DISCLAIMER", at(html, "report-foot-fixed"))).toBeGreaterThan(foot);
+  });
+
+  it("leaves the report exactly as it was when empty", () => {
+    const html = renderToStaticMarkup(<ReportSheet d={signed({ lastPageNote: "" })} />);
+    expect(html).not.toContain("report-last-foot");
+    expect(html).toContain('class="lab-a4" style=');
   });
 });
