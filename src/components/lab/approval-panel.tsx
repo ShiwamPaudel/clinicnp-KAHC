@@ -9,7 +9,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Field } from "@/components/ui/input";
 import { useToast } from "@/components/ui/toast";
 import { approveOrderAction, sendBackAction } from "@/app/(app)/lab/actions";
-import { flagSymbol } from "@/lib/lab-flags";
+import { flagSymbol, tidyNumberText } from "@/lib/lab-flags";
 import { RESULT_STATUS_LABEL, resultTone } from "@/lib/lab-format";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/cn";
@@ -39,7 +39,7 @@ export function ResultValues({ result }: { result: OrderResult }) {
           <tr key={v.id} className="border-t border-line">
             <td className="px-4 py-1.5">{v.label}</td>
             <td className={cn("px-2 py-1.5 font-medium", v.flag !== "normal" && "text-danger-600")}>
-              {v.valueText || "-"} {flagSymbol(v.flag)}
+              {tidyNumberText(v.valueText) || "-"} {flagSymbol(v.flag)}
             </td>
             <td className="px-2 py-1.5 text-sage-600">{v.unit}</td>
             <td className="whitespace-pre-line px-2 py-1.5 text-sage-600">{v.refText || "-"}</td>

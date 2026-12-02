@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { saveResultsAction } from "@/app/(app)/lab/actions";
-import { computeFlag, flagSymbol, numericValue, type ResultFlag } from "@/lib/lab-flags";
+import { computeFlag, flagSymbol, numericValue, tidyNumberText, type ResultFlag } from "@/lib/lab-flags";
 import { recalculate, isOtherOption, type CalcField } from "@/lib/lab-formula";
 import { noteGroups } from "@/lib/lab-notes";
 import { RESULT_STATUS_LABEL, resultTone } from "@/lib/lab-format";
@@ -345,6 +345,10 @@ export function ResultEntry({
                                   disabled={locked || pending}
                                   inputMode={f.resultType === "numeric" ? "decimal" : undefined}
                                   onChange={(e) => setValue(r.id, key, { value: e.target.value })}
+                                  onBlur={(e) => {
+                                    const tidy = tidyNumberText(e.target.value);
+                                    if (tidy !== e.target.value) setValue(r.id, key, { value: tidy });
+                                  }}
                                   aria-label={label}
                                   title={calculated ? `= ${f.formula}` : undefined}
                                   className={cn("!h-8", f.resultType === "numeric" ? "!w-32" : "!w-56", calculated && "bg-sage-75/60", FLAG_TONE[flag])}

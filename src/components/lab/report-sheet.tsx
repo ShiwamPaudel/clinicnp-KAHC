@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { flagSymbol } from "@/lib/lab-flags";
+import { flagSymbol, tidyNumberText } from "@/lib/lab-flags";
 import { LastPagePlacer } from "@/components/lab/report-last-page";
 import type { OrderResult, ResultValueView } from "@/lib/repos/lab-orders";
 
@@ -161,7 +161,7 @@ function ValueRow({
       <div style={{ padding: `1px 6px 1px calc(${indent * 4}mm + 6px)` }}>{label}</div>
       {/* weight, not colour, marks a low or high value: the report is often printed in black and white */}
       <div style={{ padding: "1px 0", fontWeight: flagged ? 800 : 400 }}>
-        {v.valueText || "-"}
+        {tidyNumberText(v.valueText) || "-"}
         {flagged && <span style={{ marginLeft: 4, fontWeight: 800 }}>{flagSymbol(v.flag)}</span>}
       </div>
       {showUnit && <div style={{ padding: "1px 6px 1px 0", color: MUTED, overflowWrap: "anywhere" }}>{v.unit}</div>}

@@ -30,6 +30,7 @@ import {
   parseOverrides,
   rangeText,
   resolveRange,
+  tidyNumberText,
   type PatientFacts,
   type ResultFlag,
 } from "@/lib/lab-flags";
@@ -1066,7 +1067,7 @@ export async function saveResults(
     let critical = false;
     result.fields.forEach((field, i) => {
       const typed = e.values.find((v) => v.parameterId === field.parameterId);
-      const raw = (typed?.value ?? "").trim();
+      const raw = tidyNumberText(typed?.value ?? "");
       const num = field.resultType === "numeric" ? numericValue(raw) : null;
       const flag: ResultFlag = num == null ? "normal" : computeFlag(num, field);
       if (raw !== "") anyValue = true;

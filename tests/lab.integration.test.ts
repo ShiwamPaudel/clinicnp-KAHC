@@ -229,6 +229,19 @@ describe("a bill with lab tests", () => {
     expect((await getOrder(orderId))!.receivedAt).toBe(first);
   });
 
+  it("saves a value typed without its leading zero as 0.4", async () => {
+    const { getOrder, saveResults } = await import("@/lib/repos/lab-orders");
+    const tlc = (await getOrder(orderId))!.results.find((r) => r.testName === "Total leucocyte count")!;
+    const save = (value: string) =>
+      saveResults(orderId, [{ resultId: tlc.id, technicianRemarks: "", values: [{ parameterId: null, value, remarks: "" }] }], "draft", TECH);
+    await save(".4");
+    const saved = (await getOrder(orderId))!.results.find((r) => r.id === tlc.id)!;
+    expect(saved.values[0]!.valueText).toBe("0.4");
+    // back to empty, as the later tests expect
+    await save("");
+    expect((await getOrder(orderId))!.results.find((r) => r.id === tlc.id)!.values[0]!.valueText).toBe("");
+  });
+
   it("keeps the patient's link closed until something is approved", async () => {
     const { resolvePublicReport } = await import("@/lib/repos/lab-orders");
     expect((await resolvePublicReport("AbCdEfGh23")).status).toBe("not_ready");

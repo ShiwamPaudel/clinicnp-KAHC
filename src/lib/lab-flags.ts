@@ -107,6 +107,14 @@ export function resolveRange(src: RangeSource, patient: PatientFacts): ResolvedR
   };
 }
 
+/**
+ * A number typed without its leading zero gets one: ".4" -> "0.4",
+ * "-.5" -> "-0.5". Anything else comes back as typed, trimmed.
+ */
+export function tidyNumberText(raw: string): string {
+  return raw.trim().replace(/^([-+]?)\.(\d+)$/, "$10.$2");
+}
+
 /** Read a typed value as a number, or null when it is not one. */
 export function numericValue(raw: string): number | null {
   const t = raw.trim();
