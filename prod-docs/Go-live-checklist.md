@@ -30,7 +30,7 @@ Turso database created · 21 migrations applied · pharmacy catalogue loaded
 | 🟠 | Services, rates, doctors, follow-up rules | Settings → Services / Doctors |
 | 🟠 | Lab tests and reference ranges — entered by KAHC's lab in-charge, once the Lab module is built | — |
 | 🟠 | Prices for the medicines, or let the counter set them as they sell | Items → Set prices |
-| 🟠 | Opening stock: batch numbers and expiry dates | Stock → Opening stock |
+| ✅ | Opening stock: batch numbers and expiry dates (done 2083-08-16 from MEDI STOCK.xlsx, 39 batches; Memory.md D-237) | Stock → Opening stock |
 
 ---
 
@@ -134,7 +134,7 @@ letterhead image is what makes it theirs.
       reaches a bill is worse than no price. Two ways, and both are fine:
       **Items → Set prices** for a sitting with the price list, or let the
       counter ask the first time each medicine is sold and keep what is typed.
-- [ ] **Opening stock entered** — through **Stock → Opening stock**, so every
+- [x] **Opening stock entered** *(KAHC, 2083-08-16: the 2083-08-15 shelf count, 39 batches, each with its batch number, expiry and an opening move; Memory.md D-237)* — through **Stock → Opening stock**, so every
       figure has a batch number, an expiry and a reason behind it. Not by
       editing numbers.
 - [ ] Spot-check five items against the shelf. If the screen and the shelf
