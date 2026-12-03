@@ -14,6 +14,7 @@ import {
   deleteAccount,
   saveAccount,
   saveParty,
+  setMainBank,
 } from "@/lib/repos/accounts";
 import { ClosedFiscalYearError } from "@/lib/repos/fiscal";
 import { VoucherProblem } from "@/lib/accounting";
@@ -41,6 +42,19 @@ function handle(err: unknown): AccountsActionResult {
 }
 
 const toIso = (bs: string) => adToIso(toAD(bsFromDbText(bs)));
+
+/** The main bank: QR money goes into it; bank payments with no bank chosen came out of it (0039). */
+export async function setMainBankAction(accountId: string | null): Promise<AccountsActionResult> {
+  try {
+    const user = await assertPermission("accounts.setup");
+    await setMainBank(typeof accountId === "string" && accountId !== "" ? accountId : null);
+    await recordAudit(user.id, "account.main_bank", { entity: "account", entityId: accountId ?? "", detail: accountId ?? "none" });
+    revalidatePath("/accounts", "layout");
+    return { ok: true };
+  } catch (err) {
+    return handle(err);
+  }
+}
 
 export async function saveAccountAction(input: unknown): Promise<AccountsActionResult> {
   try {

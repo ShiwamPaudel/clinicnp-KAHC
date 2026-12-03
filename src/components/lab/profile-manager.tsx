@@ -30,6 +30,8 @@ interface Draft {
   rate: string;
   vatApplicable: boolean;
   testIds: string[];
+  /** the note printed after the profile's table on the report (0041) */
+  description: string;
 }
 
 /** Lab → Profiles: several tests billed as one line, each reported on its own. */
@@ -59,6 +61,7 @@ export function ProfileManager({ profiles, tests, departments }: { profiles: Lab
         ratePaisa: toPaisa(rate),
         vatApplicable: form.vatApplicable,
         testIds: form.testIds,
+        description: form.description,
       });
       if (res.ok) {
         toast.success(strings.saved);
@@ -73,7 +76,7 @@ export function ProfileManager({ profiles, tests, departments }: { profiles: Lab
       <div className="mb-4 flex justify-end">
         <Button
           onClick={() =>
-            setForm({ name: "", shortCode: "", departmentId: "", active: true, rate: "", vatApplicable: false, testIds: [] })
+            setForm({ name: "", shortCode: "", departmentId: "", active: true, rate: "", vatApplicable: false, testIds: [], description: "" })
           }
         >
           <Plus className="h-4 w-4" />
@@ -116,6 +119,7 @@ export function ProfileManager({ profiles, tests, departments }: { profiles: Lab
                         rate: String(paisaToRupees(p.ratePaisa)),
                         vatApplicable: p.vatApplicable,
                         testIds: p.testIds,
+                        description: p.description,
                       })
                     }
                   >
@@ -195,6 +199,15 @@ export function ProfileManager({ profiles, tests, departments }: { profiles: Lab
                 </label>
               ))}
             </div>
+            <Field label="Note on the report" hint="Printed once, right after this profile's table, before its tests' notes">
+              <textarea
+                value={form.description}
+                rows={3}
+                maxLength={2000}
+                onChange={(e) => set({ description: e.target.value })}
+                className="w-full rounded-[8px] border border-line bg-cream-50 px-3 py-2 text-[14px] text-sage-950 placeholder:text-sage-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-sage-700"
+              />
+            </Field>
           </div>
         )}
       </Dialog>

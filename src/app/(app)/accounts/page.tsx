@@ -1,22 +1,31 @@
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { requirePermission, can } from "@/lib/session";
-import { balancesOn, fiscalYearStartOf } from "@/lib/repos/ledger-reports";
-import { profitBetween } from "@/lib/repos/ledger";
+import { balancesOn } from "@/lib/repos/ledger-reports";
 import { accountsAsOf } from "@/lib/accounts-range";
 import { formatPaisa } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import { VOUCHER_LABEL } from "@/lib/accounting";
 
+/**
+ * The Summary: the cash balance and the bank balance, nothing else (owner,
+ * 2083-08-17). Who owes, profit and taxes have their own tabs.
+ */
 export default async function AccountsOverviewPage() {
   const user = await requirePermission(["accounts.view", "accounts.post", "accounts.setup"]);
   const today = accountsAsOf({});
   const balances = await balancesOn(today.iso);
-  const profit = await profitBetween(fiscalYearStartOf(today.iso), today.iso);
-  const money = balances.filter((b) => b.account.grp === "cash_bank" && (b.account.active || b.balancePaisa !== 0));
-  const owedToUs = balances.filter((b) => b.account.grp === "receivable").reduce((s, b) => s + b.balancePaisa, 0);
-  const weOwe = balances.filter((b) => b.account.grp === "payable").reduce((s, b) => s + b.balancePaisa, 0);
-  const taxes = balances.filter((b) => b.account.grp === "duty_tax");
+  const cash = balances.find((b) => b.account.id === "sys:cash")?.balancePaisa ?? 0;
+  // Every other cash-and-bank account is the bank side: each bank, and QR /
+  // wallet money when no main bank takes it in. One with nothing in it and
+  // switched off, or the app's own with nothing in it, is not listed.
+  const banks = balances.filter(
+    (b) =>
+      b.account.grp === "cash_bank" &&
+      b.account.id !== "sys:cash" &&
+      (b.balancePaisa !== 0 || (b.account.active && b.account.systemKey === null)),
+  );
+  const bankTotal = banks.reduce((s, b) => s + b.balancePaisa, 0);
 
   return (
     <div className="flex flex-col gap-6">
@@ -38,49 +47,42 @@ export default async function AccountsOverviewPage() {
         )}
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Tile label="Owed to the clinic" value={owedToUs} href="/accounts/parties?show=owed" />
-        <Tile label="The clinic owes" value={weOwe} href="/accounts/parties?show=owing" />
-        <Tile label="Profit this fiscal year" value={profit} href="/accounts/profit-loss?preset=fy" strong />
-      </div>
-
-      <section>
-        <h2 className="mb-2 text-[15px] font-semibold text-sage-900">Cash and bank</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {money.map((m) => (
-            <Link
-              key={m.account.id}
-              href={`/accounts/ledger/${encodeURIComponent(m.account.id)}`}
-              className="rounded-[10px] border border-line bg-cream-50 p-4 hover:bg-cream-200"
-            >
-              <div className="text-[13px] text-sage-600">{m.account.name}</div>
-              <div className={cn("mt-1 text-[18px] font-semibold tnum", m.balancePaisa < 0 ? "text-danger-600" : "text-sage-900")}>
-                {formatPaisa(m.balancePaisa)}
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {taxes.some((t) => t.balancePaisa !== 0) && (
-        <section>
-          <h2 className="mb-2 text-[15px] font-semibold text-sage-900">Taxes</h2>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {taxes
-              .filter((t) => t.balancePaisa !== 0)
-              .map((t) => (
-                <Tile key={t.account.id} label={t.account.name} value={t.balancePaisa} href={`/accounts/ledger/${encodeURIComponent(t.account.id)}`} />
-              ))}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Tile label="Cash balance" value={cash} href="/accounts/ledger/sys%3Acash" />
+        <div className="rounded-[10px] border border-line bg-cream-50 p-4">
+          <div className="text-[13px] text-sage-600">Bank balance</div>
+          <div className={cn("mt-1 text-[20px] font-semibold tnum", bankTotal < 0 ? "text-danger-600" : "text-sage-900")}>
+            {formatPaisa(bankTotal)}
           </div>
-        </section>
-      )}
+          {banks.length > 0 && (
+            <ul className="mt-3 flex flex-col gap-1 border-t border-line pt-2">
+              {banks.map((b) => (
+                <li key={b.account.id}>
+                  <Link
+                    href={`/accounts/ledger/${encodeURIComponent(b.account.id)}`}
+                    className="flex justify-between gap-3 rounded-[6px] py-1 text-[14px] hover:bg-cream-200"
+                  >
+                    <span className="text-sage-600">{b.account.name}</span>
+                    <span className={cn("tnum whitespace-nowrap", b.balancePaisa < 0 ? "text-danger-600" : "text-sage-900")}>
+                      {formatPaisa(b.balancePaisa)}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {banks.length === 0 && (
+            <p className="mt-2 text-[13px] text-sage-500">No bank yet. Add it under Account heads.</p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
 
-function Tile({ label, value, href, strong }: { label: string; value: number; href: string; strong?: boolean }) {
+function Tile({ label, value, href }: { label: string; value: number; href: string }) {
   return (
-    <Link href={href} className={cn("rounded-[10px] border border-line p-4 hover:bg-cream-200", strong ? "bg-sage-75" : "bg-cream-50")}>
+    <Link href={href} className="rounded-[10px] border border-line bg-cream-50 p-4 hover:bg-cream-200">
       <div className="text-[13px] text-sage-600">{label}</div>
       <div className={cn("mt-1 text-[20px] font-semibold tnum", value < 0 ? "text-danger-600" : "text-sage-900")}>{formatPaisa(value)}</div>
     </Link>

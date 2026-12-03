@@ -217,7 +217,7 @@ describe("a bill with lab tests", () => {
     expect(saved.status).toBe("submitted");
     expect(saved.values[0]!.flag).toBe("low");
     expect(saved.hasAbnormal).toBe(true);
-    // "Sample Received on": stamped by the first save with a value, and kept (0032)
+    // "Results Entered On" (was "Sample Received on"): stamped by the first save with a value, and kept (0032)
     expect(order.receivedAt).not.toBeNull();
     const first = order.receivedAt;
     await saveResults(
@@ -328,7 +328,12 @@ describe("the report notes in Settings → Lab report (0034, 0038)", () => {
     await saveLabSettings({ ...before, pageNote: " Every page. ", endNote: "At the end.", lastPageNote: " DISCLAIMER: sample.\nSecond line. " });
     const after = await getLabSettings();
     expect([after.pageNote, after.endNote, after.lastPageNote]).toEqual(["Every page.", "At the end.", "DISCLAIMER: sample.\nSecond line."]);
+    // where the signatures print (0040): every page unless chosen otherwise
+    expect(before.signaturesLastPageOnly).toBe(false);
+    await saveLabSettings({ ...before, signaturesLastPageOnly: true });
+    expect((await getLabSettings()).signaturesLastPageOnly).toBe(true);
     await saveLabSettings(before);
     expect((await getLabSettings()).lastPageNote).toBe("");
+    expect((await getLabSettings()).signaturesLastPageOnly).toBe(false);
   });
 });

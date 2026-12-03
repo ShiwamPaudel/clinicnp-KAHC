@@ -83,12 +83,42 @@ export async function getAccount(id: string): Promise<Account | null> {
   return res.rows[0] ? mapAccount(res.rows[0]) : null;
 }
 
-/** Cash, QR and every bank, for the "paid from" pickers. */
+/**
+ * Cash, QR and every bank, for the "paid from" pickers. With a main bank
+ * chosen, QR and "Bank (account not chosen)" are that bank, so they are not
+ * offered.
+ */
 export async function listMoneyAccounts(): Promise<Account[]> {
-  const res = await db().execute(
-    `${SELECT_ACCOUNT} WHERE a.grp = 'cash_bank' AND a.active = 1 ORDER BY a.code`,
-  );
-  return res.rows.map(mapAccount);
+  const [res, main] = await Promise.all([
+    db().execute(`${SELECT_ACCOUNT} WHERE a.grp = 'cash_bank' AND a.active = 1 ORDER BY a.code`),
+    getMainBankId(),
+  ]);
+  return res.rows.map(mapAccount).filter((a) => !main || !STANDS_FOR_MAIN_BANK.includes(a.id));
+}
+
+/** The accounts the main bank stands in for, once one is chosen (0039). */
+export const STANDS_FOR_MAIN_BANK = ["sys:qr", "sys:bank_unassigned"];
+
+/** The main bank's account id, or null when none is chosen. */
+export async function getMainBankId(): Promise<string | null> {
+  const res = await db().execute("SELECT main_bank_account_id FROM company WHERE id = 1");
+  return (res.rows[0]?.main_bank_account_id as string | null | undefined) ?? null;
+}
+
+/**
+ * Choose the main bank (or none). It must be an active bank of the clinic's
+ * own: not cash, not QR, not "Bank (account not chosen)".
+ */
+export async function setMainBank(accountId: string | null): Promise<void> {
+  if (accountId) {
+    const ok = await db().execute({
+      sql: `SELECT 1 FROM accounts WHERE id = ? AND grp = 'cash_bank' AND active = 1
+              AND id NOT IN ('sys:cash', 'sys:qr', 'sys:bank_unassigned')`,
+      args: [accountId],
+    });
+    if (!ok.rows[0]) throw new VoucherProblem("Choose one of the clinic's bank accounts.");
+  }
+  await db().execute({ sql: "UPDATE company SET main_bank_account_id = ? WHERE id = 1", args: [accountId] });
 }
 
 /** Banks only (not cash, not QR), for the supplier and laboratory payment forms. */

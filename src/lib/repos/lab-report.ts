@@ -20,6 +20,8 @@ export interface LabSettings {
   endNote: string;
   /** printed under the signatures on the last page only (0038) */
   lastPageNote: string;
+  /** the signatures on the last page only, instead of on every page (0040) */
+  signaturesLastPageOnly: boolean;
 }
 
 export async function getLabSettings(): Promise<LabSettings> {
@@ -34,20 +36,22 @@ export async function getLabSettings(): Promise<LabSettings> {
     pageNote: (r?.page_note as string) ?? "",
     endNote: (r?.end_note as string) ?? "",
     lastPageNote: (r?.last_page_note as string) ?? "",
+    signaturesLastPageOnly: Number(r?.signatures_last_page_only ?? 0) === 1,
   };
 }
 
 export async function saveLabSettings(s: LabSettings): Promise<void> {
   await db().execute({
     sql: `INSERT INTO lab_settings (id, header_image, footer_image, margin_top_mm, margin_bottom_mm, margin_x_mm,
-                                   page_note, end_note, last_page_note, updated_at)
-          VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                   page_note, end_note, last_page_note, signatures_last_page_only, updated_at)
+          VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET header_image = excluded.header_image, footer_image = excluded.footer_image,
             margin_top_mm = excluded.margin_top_mm, margin_bottom_mm = excluded.margin_bottom_mm,
             margin_x_mm = excluded.margin_x_mm, page_note = excluded.page_note, end_note = excluded.end_note,
-            last_page_note = excluded.last_page_note, updated_at = excluded.updated_at`,
+            last_page_note = excluded.last_page_note, signatures_last_page_only = excluded.signatures_last_page_only,
+            updated_at = excluded.updated_at`,
     args: [s.headerImage, s.footerImage, s.marginTopMm, s.marginBottomMm, s.marginXMm,
-      s.pageNote.trim(), s.endNote.trim(), s.lastPageNote.trim(), new Date().toISOString()],
+      s.pageNote.trim(), s.endNote.trim(), s.lastPageNote.trim(), s.signaturesLastPageOnly ? 1 : 0, new Date().toISOString()],
   });
 }
 
@@ -114,6 +118,7 @@ export interface ReportData {
   pageNote: string;
   endNote: string;
   lastPageNote: string;
+  signaturesLastPageOnly: boolean;
   sections: ReportSection[];
   signatories: { id: string; name: string; description: string; image: string }[];
   /** the date and person of the latest approval among the printed tests */
@@ -166,6 +171,7 @@ export async function getReportData(orderId: string, onlyResultIds?: string[]): 
     pageNote: settings.pageNote,
     endNote: settings.endNote,
     lastPageNote: settings.lastPageNote,
+    signaturesLastPageOnly: settings.signaturesLastPageOnly,
     sections,
     signatories: chosen,
     approvedAt,

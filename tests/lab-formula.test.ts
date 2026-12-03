@@ -4,6 +4,8 @@ import {
   formulaProblem,
   formulaRefs,
   formatCalculated,
+  dropTrailingZeros,
+  shownCalculated,
   recalculate,
   isOtherOption,
   type CalcField,
@@ -44,7 +46,35 @@ describe("a lab formula", () => {
     expect(formatCalculated(3.9455, 1)).toBe("3.9");
     expect(formatCalculated(62.5668, null)).toBe("62.57");
     expect(formatCalculated(2, 0)).toBe("2");
-    expect(formatCalculated(-0.0001, 2)).toBe("0.00");
+    expect(formatCalculated(-0.0001, 2)).toBe("0");
+  });
+
+  it("leaves no zeros at the end of the decimals (owner, 2083-08-17)", () => {
+    expect(formatCalculated(0.8, 2)).toBe("0.8");
+    expect(formatCalculated(0.08, 2)).toBe("0.08");
+    expect(formatCalculated(3, 2)).toBe("3");
+    expect(formatCalculated(2.5, 3)).toBe("2.5");
+    expect(formatCalculated(10.04, 2)).toBe("10.04");
+    expect(formatCalculated(100, 1)).toBe("100");
+    expect(formatCalculated(-1.2, 2)).toBe("-1.2");
+    expect(dropTrailingZeros("0.80")).toBe("0.8");
+    expect(dropTrailingZeros("20.00")).toBe("20");
+    expect(dropTrailingZeros("0.08")).toBe("0.08");
+    expect(dropTrailingZeros("120")).toBe("120");
+    // not a plain number: left alone
+    expect(dropTrailingZeros("<0.10")).toBe("<0.10");
+    expect(dropTrailingZeros("Positive")).toBe("Positive");
+  });
+
+  it("shows a saved worked-out value without trailing zeros, a typed one as typed", () => {
+    const fields = [
+      { parameterId: "a", formula: "{x} / {y}" },
+      { parameterId: "b", formula: "" },
+    ];
+    expect(shownCalculated("0.80", fields, "a")).toBe("0.8");
+    expect(shownCalculated("7.0", fields, "b")).toBe("7.0");
+    expect(shownCalculated("7.0", [{ parameterId: null, formula: "" }], null)).toBe("7.0");
+    expect(shownCalculated("1.50", [{ parameterId: null, formula: "{a}*2" }], null)).toBe("1.5");
   });
 
   it("knows the choice that opens a text box", () => {
@@ -81,7 +111,7 @@ describe("filling the calculated boxes of an order", () => {
     const got = recalculate(cbc, v, new Set(["pcv"]));
     expect(got.has("pcv")).toBe(false);
     expect(got.get("mcv")).toBe("64.17");
-    expect(got.get("mchc")).toBe("32.50");
+    expect(got.get("mchc")).toBe("32.5");
   });
 
   it("empties a calculated box when an input is taken away", () => {

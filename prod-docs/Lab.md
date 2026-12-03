@@ -84,6 +84,9 @@ product's name appears nowhere in ClinicNP (owner's instruction).
   "Calculated"; typing over it keeps the typed value, emptying it hands it back
   to the formula. What is on screen is what is saved.
 - **Default result**: in the box when entry starts (never saved before).
+- A worked-out value has no zeros at the end of its decimals (D-247): 0.80
+  prints 0.8, 3.00 prints 3; 0.08 stays. Values saved before as "0.80" show
+  "0.8" on the report and in Approval. A typed value is never touched.
 - A choice "Other" or "Others" opens a text box for any other answer.
 
 ## Notes (D-222)
@@ -122,20 +125,51 @@ paged preview and for the patient's `/r/` page.
 - A low, high or critical value and its `L` / `H` / `LL` / `HH` are weight
   800; normal values are 400. Weight, not colour, so it shows in black and
   white.
-- A test's **Note on the report** (`lab_tests.description`) prints after the
-  last test of its group, starting with the test's name; a test on its own has
-  its note right under it. Tests billed in a package (`OrderResult.packageName`,
-  found from the order test's bill line) put their notes together under
-  **Notes** after all the results, just before End of report and the
-  signatures. Method and the result's remarks stay under the test; the
-  approver's interpretation prints in the Comments box.
+- A test's **Note on the report** (`lab_tests.description`) prints right
+  **after the box of its profile has closed**, outside the border, starting
+  with the test's name (D-243): TSH's note follows the closed Thyroid
+  Function Test table, whether the profile was billed on its own or in a
+  package. A test billed in a package without a profile does the same after
+  its box. A test billed on its own keeps its note right under it, inside
+  its box. *(Until 2083-08-17 a package's notes were gathered under
+  **Notes** at the end of the report; that block is gone.)* Method and the
+  result's remarks stay under the test; the approver's interpretation prints
+  in the Comments box.
+- A **profile's Note on the report** (Lab → Profiles, 0041,
+  `lab_test_groups.description`, D-246) prints once, named, right after the
+  profile's closed table, before its tests' notes. Read from the catalogue
+  when a report is drawn, so existing reports show it too.
 - Line height 1.3 and tight padding, so more tests fit on a page; the font
   sizes are unchanged. The header row's underline is 25% ink.
-- **Header (D-207, D-213):** left Name, Age / Gender, Referred by, Patient
-  No., Address; right Lab ID No., Invoice No., Sample Collected on, Sample
-  Received on (`lab_orders.received_at`, 0032, the first save in Result
-  entry with a value), Report Released on (latest approval). Dates print as
+- **Header (D-207, D-213, D-242):** left Name, Age / Gender, Referred by,
+  Cust. No. (was Patient No.), Address; right Lab ID No., Invoice No.,
+  Sample Collected on, Results Entered On (was Sample Received on;
+  `lab_orders.received_at`, 0032, the first save in Result entry with a
+  value), Report Released on (latest approval). Dates print as
   `08-08-2083 / 4:00 PM`, Nepal time.
+- The department's name is centred on its band; a test's method prints on one
+  line at 11 px (the box is 12.5 px) (D-242). Every row of a department uses
+  the same columns, the Method column floored for the department's longest
+  method, so a long method never pushes a row out of line (D-248).
+- **Pages (D-244):** the report cuts itself into A4 pages
+  (`components/lab/report-pages.tsx`, `lib/report-page.ts`): each page is
+  drawn whole, header, its share of the results, then the foot: signatures,
+  **"Page X of Y" right under them**, the every-page note, the last-page note
+  (last page only), the footer. The results are laid into page-high columns
+  (the browser breaks columns by the same rules as pages) and page k shows
+  column k; a last foot that does not fit gets a page of its own.
+  `@page { margin: 0 }`, so the print dialog's Margins choice (None or
+  Default) changes nothing. Until measured, the continuous sheet shows and
+  Print waits ("Preparing pages...").
+- **Where the signatures print (0040, D-242):** Settings → Lab report →
+  "Where the signatures print": **On every page** (the default; image, name
+  and designation at the foot of each page) or **On the last page only**.
+  Read at print time, so every report, old or new, follows the current
+  choice.
+- **Signatures cropped to their ink (D-245):** when a report is drawn, each
+  signature image is cropped to its ink (3% border, only when it takes off
+  more than 5% of a side), so they print the same height. Stored images are
+  untouched.
 - **Billed-only tests (D-214):** result type "None" (Ultrasound, ECG). Never
   on a lab order, sample, Result entry or the report; listed under its
   package on the bill. Switching a test to None takes its unapproved results
@@ -151,9 +185,24 @@ paged preview and for the patient's `/r/` page.
   `report-last-page.tsx` works out how full the last page is (the body laid
   into page-high columns) and pushes the copy to the bottom of that page,
   painted over the ordinary foot. If the note does not fit under the results,
-  the copy starts a page of its own. Empty prints nothing new.
+  the copy starts a page of its own. Empty prints nothing new. *(Since D-244
+  the pages are cut by `report-pages.tsx` and the last-page note sits in the
+  last page's own foot; `report-last-page.tsx` is only the first-paint
+  fallback's placer.)*
 - **Approval (D-209):** no choosing; the active signatures (up to 3, in their
   set order) sign every report.
+
+## Bills already made follow the catalogue (D-240)
+
+Saving a test, profile or package (or **Update bills waiting for results** on
+Lab → Profiles / Tests) brings existing lab orders in line with the catalogue
+(`syncOpenOrdersToCatalogue`, `repos/lab-orders.ts`): added tests go on,
+removed tests come off if nothing was typed, renames follow while the result
+is open. A test **added** also reaches orders whose results are all approved,
+however old; it waits in Result entry. Approved results are never renamed or
+removed, but they **move to the profile table the catalogue now puts them
+in**: a test approved on its own and later put inside a profile prints in
+that profile's table. Audited as `lab_orders.catalogue_followed`.
 
 ## Pages and permissions
 
@@ -182,4 +231,5 @@ of saved roles.
 - `bwip-js` — Code 128 barcodes on sample labels and reports.
 - *(`pagedjs` was removed on 2083-08-09, D-217: the browser lays the report
   out; the letterhead, signatures and page note repeat through the sheet's
-  table header and footer, and "Page X of Y" sits in the page margin.)*
+  table header and footer, and "Page X of Y" sits in the page margin. Since
+  D-244 the report cuts its own A4 pages instead.)*

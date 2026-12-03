@@ -1,5 +1,6 @@
 import { requirePermission } from "@/lib/session";
 import { requireModulePage } from "@/lib/modules";
+import { SyncOpenOrders } from "@/components/lab/sync-open-orders";
 import { listTests, listDepartments } from "@/lib/repos/lab-catalog";
 import { TestList } from "@/components/lab/test-list";
 
@@ -37,6 +38,7 @@ export default async function TestsPage() {
     );
   return (
     <main className="mx-auto w-full max-w-[1240px] flex-1 p-6">
+      <SyncOpenOrders />
       <TestList tests={rows} departments={departments.filter((d) => d.active).map((d) => ({ id: d.id, name: d.name }))} />
     </main>
   );

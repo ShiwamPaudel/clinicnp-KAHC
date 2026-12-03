@@ -364,3 +364,53 @@ describe("the books", () => {
     expect(v.find((x) => x.type === "payment")!.status).toBe("cancelled");
   });
 });
+
+describe("the main bank (0039)", () => {
+  it("takes in the QR money, and pays the bank payments that named no bank, on every day", async () => {
+    const { setMainBank, getMainBankId, listMoneyAccounts, createVoucher } = await import("@/lib/repos/accounts");
+    // an expense paid from the bank, entered by hand: Rs 10
+    await createVoucher({
+      type: "payment",
+      dateAd: TODAY_AD,
+      dateBs: TODAY_BS,
+      narration: "Rent by bank",
+      lines: [
+        { accountId: "acc:rent", partyType: null, partyId: null, debitPaisa: 1000, creditPaisa: 0 },
+        { accountId: bankId, partyType: null, partyId: null, debitPaisa: 0, creditPaisa: 1000 },
+      ],
+      userId: "u1",
+    });
+    const before = await balances();
+    expect(before.bal("sys:qr")).toBe(20000);
+    expect(before.bal(bankId)).toBe(4000 - 1000);
+
+    await expect(setMainBank("sys:cash")).rejects.toThrow(/bank accounts/);
+    await expect(setMainBank("sys:qr")).rejects.toThrow(/bank accounts/);
+    await setMainBank(bankId);
+    expect(await getMainBankId()).toBe(bankId);
+
+    const { t, bal } = await balances();
+    // 40 banked − 10 rent + 200 by QR − 50 to the supplier with no bank chosen
+    expect(bal(bankId)).toBe(4000 - 1000 + 20000 - 5000);
+    expect(bal("sys:qr")).toBe(0);
+    expect(bal("sys:bank_unassigned")).toBe(0);
+    // cash is untouched, and the book still balances
+    expect(bal("sys:cash")).toBe(before.bal("sys:cash"));
+    let dr = 0;
+    let cr = 0;
+    for (const x of t.values()) {
+      dr += x.drPaisa;
+      cr += x.crPaisa;
+    }
+    expect(dr).toBe(cr);
+    // the pickers stop offering QR and "Bank (account not chosen)"
+    const ids = (await listMoneyAccounts()).map((a) => a.id);
+    expect(ids).toContain(bankId);
+    expect(ids).not.toContain("sys:qr");
+    expect(ids).not.toContain("sys:bank_unassigned");
+
+    // cleared, everything reads as before
+    await setMainBank(null);
+    expect((await balances()).bal("sys:qr")).toBe(20000);
+  });
+});

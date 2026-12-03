@@ -89,6 +89,9 @@ export async function dashboardMetrics(opts: {
 }
 
 // ---------- day close ----------
+// One day, or every day from `fromIso` to `toIso` added together ("today"
+// in the comments below reads as "the dates chosen"). Opening and closing
+// cash in hand come from the books instead: cashBook in repos/ledger.ts.
 
 export interface DaySummary {
   billCount: number;
@@ -124,12 +127,12 @@ export interface DaySummary {
   };
 }
 
-export async function daySummary(dayIso: string): Promise<DaySummary> {
+export async function daySummary(fromIso: string, toIso: string = fromIso): Promise<DaySummary> {
   const agg = await db().execute({
     sql: `SELECT COUNT(*) AS n, IFNULL(SUM(total_paisa),0) AS gross,
                  IFNULL(SUM(discount_paisa),0) AS disc
-          FROM bills b WHERE ${NOT_CANCELLED} AND b.date_ad = ?`,
-    args: [dayIso],
+          FROM bills b WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ?`,
+    args: [fromIso, toIso],
   });
   // A bill on dues puts only its paid part in the drawer, in the way it was
   // paid; the rest is owed. Every bill lands wholly in the three columns, so
@@ -148,14 +151,14 @@ export async function daySummary(dayIso: string): Promise<DaySummary> {
                 THEN b.total_paisa - ${OWED_AT_SALE_SQL}
               ELSE 0 END), 0) AS qr,
             IFNULL(SUM(${OWED_AT_SALE_SQL}), 0) AS on_dues
-          FROM bills b WHERE ${NOT_CANCELLED} AND b.date_ad = ?`,
-    args: [dayIso],
+          FROM bills b WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ?`,
+    args: [fromIso, toIso],
   });
   const returns = await db().execute({
     sql: `SELECT IFNULL(SUM(total_paisa),0) AS s,
                  IFNULL(SUM(against_due_paisa),0) AS against_due
-            FROM sale_returns WHERE date_ad = ?`,
-    args: [dayIso],
+            FROM sale_returns WHERE date_ad BETWEEN ? AND ?`,
+    args: [fromIso, toIso],
   });
   // Money received today against dues — from today's bills or anyone else's.
   // A cancelled bill takes its money out of the day, as it always has, and
@@ -164,9 +167,9 @@ export async function daySummary(dayIso: string): Promise<DaySummary> {
     sql: `SELECT dp.method, IFNULL(SUM(dp.amount_paisa),0) AS s
             FROM due_payments dp
             JOIN bills b ON b.id = dp.bill_id
-           WHERE dp.date_ad = ? AND dp.voided_at IS NULL AND ${NOT_CANCELLED}
+           WHERE dp.date_ad BETWEEN ? AND ? AND dp.voided_at IS NULL AND ${NOT_CANCELLED}
            GROUP BY dp.method`,
-    args: [dayIso],
+    args: [fromIso, toIso],
   });
 
   // Today's bills paid from a pre-booking's advance: left on dues at the
@@ -174,12 +177,12 @@ export async function daySummary(dayIso: string): Promise<DaySummary> {
   const fromAdvance = await db().execute({
     sql: `SELECT IFNULL(SUM(dp.amount_paisa),0) AS s
             FROM due_payments dp JOIN bills b ON b.id = dp.bill_id
-           WHERE dp.method = 'advance' AND dp.voided_at IS NULL AND b.date_ad = ? AND ${NOT_CANCELLED}`,
-    args: [dayIso],
+           WHERE dp.method = 'advance' AND dp.voided_at IS NULL AND b.date_ad BETWEEN ? AND ? AND ${NOT_CANCELLED}`,
+    args: [fromIso, toIso],
   });
   const moves = await db().execute({
-    sql: `SELECT kind, method, IFNULL(SUM(amount_paisa),0) AS s FROM advance_moves WHERE date_ad = ? GROUP BY kind, method`,
-    args: [dayIso],
+    sql: `SELECT kind, method, IFNULL(SUM(amount_paisa),0) AS s FROM advance_moves WHERE date_ad BETWEEN ? AND ? GROUP BY kind, method`,
+    args: [fromIso, toIso],
   });
   const advances = { inCash: 0, inQr: 0, backCash: 0, backQr: 0 };
   for (const r of moves.rows) {
@@ -212,27 +215,27 @@ export async function daySummary(dayIso: string): Promise<DaySummary> {
     sql: `SELECT
             (SELECT IFNULL(SUM(bl.amount_paisa), 0)
                FROM bill_lines bl JOIN bills b ON b.id = bl.bill_id
-              WHERE ${NOT_CANCELLED} AND b.date_ad = ?)
+              WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ?)
             - (SELECT IFNULL(SUM(srl.amount_paisa), 0)
                  FROM sale_return_lines srl
                  JOIN sale_returns sr ON sr.id = srl.sale_return_id
-                WHERE sr.date_ad = ?) AS medicines,
+                WHERE sr.date_ad BETWEEN ? AND ?) AS medicines,
             (SELECT IFNULL(SUM(sl.amount_paisa), 0)
                FROM bill_service_lines sl
                JOIN bills b ON b.id = sl.bill_id
                LEFT JOIN services sv ON sv.id = sl.service_id
                LEFT JOIN service_groups g ON g.id = sv.group_id
-              WHERE ${NOT_CANCELLED} AND b.date_ad = ? AND g.is_consultation = 1) AS consult,
+              WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ? AND g.is_consultation = 1) AS consult,
             (SELECT IFNULL(SUM(sl.amount_paisa), 0)
                FROM bill_service_lines sl
                JOIN bills b ON b.id = sl.bill_id
-              WHERE ${NOT_CANCELLED} AND b.date_ad = ? AND ${IS_LAB_LINE()}) AS lab,
+              WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ? AND ${IS_LAB_LINE()}) AS lab,
             (SELECT IFNULL(SUM(sl.amount_paisa), 0)
                FROM bill_service_lines sl
                JOIN bills b ON b.id = sl.bill_id
                LEFT JOIN services sv ON sv.id = sl.service_id
                LEFT JOIN service_groups g ON g.id = sv.group_id
-              WHERE ${NOT_CANCELLED} AND b.date_ad = ?
+              WHERE ${NOT_CANCELLED} AND b.date_ad BETWEEN ? AND ?
                 AND COALESCE(g.is_consultation, 0) = 0
                 AND NOT ${IS_LAB_LINE()}) AS diag,
             (SELECT IFNULL(SUM(srsl.amount_paisa), 0)
@@ -241,22 +244,22 @@ export async function daySummary(dayIso: string): Promise<DaySummary> {
                JOIN bill_service_lines sl ON sl.id = srsl.bill_service_line_id
                LEFT JOIN services sv ON sv.id = sl.service_id
                LEFT JOIN service_groups g ON g.id = sv.group_id
-              WHERE sr.date_ad = ? AND g.is_consultation = 1) AS consult_back,
+              WHERE sr.date_ad BETWEEN ? AND ? AND g.is_consultation = 1) AS consult_back,
             (SELECT IFNULL(SUM(srsl.amount_paisa), 0)
                FROM sale_return_service_lines srsl
                JOIN sale_returns sr ON sr.id = srsl.sale_return_id
                JOIN bill_service_lines sl ON sl.id = srsl.bill_service_line_id
-              WHERE sr.date_ad = ? AND ${IS_LAB_LINE()}) AS lab_back,
+              WHERE sr.date_ad BETWEEN ? AND ? AND ${IS_LAB_LINE()}) AS lab_back,
             (SELECT IFNULL(SUM(srsl.amount_paisa), 0)
                FROM sale_return_service_lines srsl
                JOIN sale_returns sr ON sr.id = srsl.sale_return_id
                JOIN bill_service_lines sl ON sl.id = srsl.bill_service_line_id
                LEFT JOIN services sv ON sv.id = sl.service_id
                LEFT JOIN service_groups g ON g.id = sv.group_id
-              WHERE sr.date_ad = ?
+              WHERE sr.date_ad BETWEEN ? AND ?
                 AND COALESCE(g.is_consultation, 0) = 0
                 AND NOT ${IS_LAB_LINE()}) AS diag_back`,
-    args: [dayIso, dayIso, dayIso, dayIso, dayIso, dayIso, dayIso, dayIso],
+    args: Array.from({ length: 8 }, () => [fromIso, toIso]).flat(),
   });
   const sp = splitRes.rows[0]!;
 

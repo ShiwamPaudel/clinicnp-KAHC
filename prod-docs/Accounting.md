@@ -41,6 +41,25 @@ on the day it is cancelled and keeps the original on its own day.
 | Stock out | the reason's expense (written off / clinic use / free samples / count difference) | Medicine stock. A return to the supplier posts once, as its purchase return |
 | Opening stock | Medicine stock | Opening balances (to be moved) |
 
+**Main bank (0039, D-241, owner 2083-08-17).** Under Account heads the accountant
+picks the clinic's main bank (KAHC: none chosen yet). Once chosen, the books
+read **QR / wallet collections** and **Bank (account not chosen)** as that
+bank on every day, past and future (`JOURNAL_SQL` maps them; the documents
+are unchanged): money taken by QR is in the bank, and a supplier or
+laboratory payment by bank with no bank chosen came out of it. An old cash
+and bank transfer from QR into that bank becomes a transfer within the bank
+and nets to nothing. The money pickers stop offering QR and "Bank (account
+not chosen)". Clearing the choice puts everything back as it was.
+
+**Day close reads cash from the books (D-239).** Reports → Day close takes any
+From / To dates (quick choices Today to This fiscal year, nothing after
+today). Its **Cash in hand** card is `cashBook` (`repos/ledger.ts`) on
+`sys:cash`: the opening is everything on Cash before the first day, then one
+line per kind of movement, then the closing, which is the next day's opening.
+A bill cancelled later comes out on the day it was cancelled, so a past day's
+closing never moves. Under **By payment method**, QR money reads as Bank,
+since it goes into the main bank.
+
 Parts of the clinic (P&L columns): a service is **Laboratory** when it belongs
 to a lab test or profile, **Tests sent out** (Laboratory column) when it was
 sent out from the counter before 0027, otherwise **Clinic**. Medicines are
@@ -78,7 +97,8 @@ by hand. A voucher dated in a closed year is refused.
 ## Screens and permissions
 
 **Basic accounting (owner, 2083-08-11, D-230).** `/accounts` shows six tabs
-in plain words: **Summary** (`/accounts`), **Entries** (`/accounts/vouchers`),
+in plain words: **Summary** (`/accounts`: the cash balance and the bank
+balance only, each bank listed under it, owner 2083-08-17), **Entries** (`/accounts/vouchers`),
 **Daily list** (day book), **Who owes** (parties), **Profit and loss**
 (Pharmacy / Clinic / Laboratory / Whole clinic), **Account heads** (chart of
 accounts). Aging, Trial balance, Balance sheet and Checks are **hidden, not

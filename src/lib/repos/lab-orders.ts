@@ -91,7 +91,114 @@ export async function openLabOrderForBill(tx: Transaction, ctx: OpenOrderContext
   const existing = await tx.execute({ sql: "SELECT report_token FROM lab_orders WHERE bill_id = ?", args: [ctx.billId] });
   if (existing.rows[0]) return existing.rows[0].report_token as string;
 
-  const serviceIds = [...new Set(ctx.serviceLines.map((l) => l.serviceId))];
+  const planned = await planTests(tx, ctx.serviceLines);
+  if (planned.length === 0) return null;
+
+  // the counter's code if it is well-formed and unused, else a fresh one
+  let token = isReportToken(ctx.token) ? ctx.token : mintReportToken();
+  for (let tries = 0; ; tries++) {
+    const clash = await tx.execute({ sql: "SELECT 1 FROM lab_orders WHERE report_token = ?", args: [token] });
+    if (!clash.rows[0]) break;
+    if (tries > 5) throw new Error("could not mint a unique report token");
+    token = mintReportToken();
+  }
+
+  // The order's "Referred by" is the doctor picked on the bill (0037); none
+  // picked is Self, which the report prints for an empty value. It can still
+  // be corrected on the order page.
+  const referredBy = ctx.referredBy.trim();
+
+  const now = nowIso();
+  const orderId = ulid();
+  const orderNo = await nextCounter(tx, "lab_order_no");
+  await tx.execute({
+    sql: `INSERT INTO lab_orders
+            (id, order_no, bill_id, patient_id, visit_id, date_ad, date_bs, referred_by, status,
+             report_token, created_by, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sample_pending', ?, ?, ?, ?)`,
+    args: [orderId, orderNo, ctx.billId, ctx.patientId, ctx.visitId, ctx.dateAd, ctx.dateBs, referredBy, token, ctx.userId, now, now],
+  });
+
+  // one sample per sample type
+  const sampleByType = new Map<string, string>();
+  for (const t of planned) {
+    if (!t.sampleTypeId || sampleByType.has(t.sampleTypeId)) continue;
+    sampleByType.set(t.sampleTypeId, await insertSample(tx, orderId, t, now));
+  }
+
+  // a test with no sample type has nothing to collect: it waits for its result straight away
+  for (const [i, t] of planned.entries()) {
+    const sampleId = t.sampleTypeId ? sampleByType.get(t.sampleTypeId) ?? null : null;
+    await insertOrderTest(tx, orderId, t, i, sampleId, sampleId ? "ordered" : "sample_collected", now);
+  }
+  if (sampleByType.size === 0) {
+    await tx.execute({ sql: "UPDATE lab_orders SET status = 'result_pending' WHERE id = ?", args: [orderId] });
+  }
+  return token;
+}
+
+type Executor = Pick<Transaction, "execute">;
+
+/** One test as the bill's lines expand into it today. */
+interface PlannedTest extends CatalogTest {
+  lineId: string;
+  groupId: string | null;
+  groupName: string;
+}
+
+async function nextCounter(tx: Executor, name: string): Promise<number> {
+  const r = await tx.execute({
+    sql: "UPDATE counters SET next_value = next_value + 1 WHERE name = ? RETURNING next_value",
+    args: [name],
+  });
+  return Number(r.rows[0]!.next_value) - 1;
+}
+
+async function insertSample(tx: Executor, orderId: string, t: CatalogTest, now: string): Promise<string> {
+  const sampleId = ulid();
+  const code = `S-${String(await nextCounter(tx, "lab_sample_no")).padStart(6, "0")}`;
+  await tx.execute({
+    sql: `INSERT INTO lab_samples (id, order_id, code, sample_type_id, sample_type_name, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)`,
+    args: [sampleId, orderId, code, t.sampleTypeId, t.sampleTypeName, now, now],
+  });
+  return sampleId;
+}
+
+async function insertOrderTest(
+  tx: Executor,
+  orderId: string,
+  t: PlannedTest,
+  sortOrder: number,
+  sampleId: string | null,
+  status: "ordered" | "sample_collected",
+  now: string,
+): Promise<void> {
+  const orderTestId = ulid();
+  await tx.execute({
+    sql: `INSERT INTO lab_order_tests
+            (id, order_id, bill_service_line_id, test_id, test_name, department_id, sample_type_id,
+             group_id, group_name, status, sort_order, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [orderTestId, orderId, t.lineId, t.id, t.name, t.departmentId, t.sampleTypeId, t.groupId, t.groupName,
+      status, sortOrder, now, now],
+  });
+  await tx.execute({
+    sql: `INSERT INTO lab_results (id, order_id, order_test_id, test_id, test_name, sample_id, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    args: [ulid(), orderId, orderTestId, t.id, t.name, sampleId, now, now],
+  });
+}
+
+/**
+ * The tests a bill's lab lines stand for, as the catalogue has them now:
+ * a single test as itself, a profile as its tests, a package as its
+ * profiles' tests and its own single tests. Tests billed only (result type
+ * "none") are left out.
+ */
+async function planTests(tx: Executor, serviceLines: { lineId: string; serviceId: string }[]): Promise<PlannedTest[]> {
+  if (serviceLines.length === 0) return [];
+  const serviceIds = [...new Set(serviceLines.map((l) => l.serviceId))];
   const marks = serviceIds.map(() => "?").join(",");
   const [singleRes, groupRes, packageProfileRes] = await Promise.all([
     tx.execute({
@@ -157,9 +264,8 @@ export async function openLabOrderForBill(tx: Transaction, ctx: OpenOrderContext
     });
   }
 
-  type Planned = CatalogTest & { lineId: string; groupId: string | null; groupName: string };
-  const planned: Planned[] = [];
-  for (const line of ctx.serviceLines) {
+  const planned: PlannedTest[] = [];
+  for (const line of serviceLines) {
     const single = singleByService.get(line.serviceId);
     if (single) {
       planned.push({ ...single, lineId: line.lineId, groupId: null, groupName: "" });
@@ -169,77 +275,211 @@ export async function openLabOrderForBill(tx: Transaction, ctx: OpenOrderContext
       planned.push({ ...t, lineId: line.lineId });
     }
   }
-  if (planned.length === 0) return null;
+  return planned;
+}
 
-  // the counter's code if it is well-formed and unused, else a fresh one
-  let token = isReportToken(ctx.token) ? ctx.token : mintReportToken();
-  for (let tries = 0; ; tries++) {
-    const clash = await tx.execute({ sql: "SELECT 1 FROM lab_orders WHERE report_token = ?", args: [token] });
-    if (!clash.rows[0]) break;
-    if (tries > 5) throw new Error("could not mint a unique report token");
-    token = mintReportToken();
+/** Results nobody has finished with: still open to the catalogue's changes. */
+const OPEN_RESULT = "('pending','draft','submitted','correction_required')";
+
+export interface CatalogueSync {
+  /** orders that changed */
+  orders: number;
+  /** tests put on orders because a profile or package now has them */
+  added: number;
+  /** tests taken off because nothing had been entered for them yet */
+  removed: number;
+  /** tests whose name, profile or place on the report was brought up to date */
+  updated: number;
+  /** tests no longer in their profile but kept, because a result was already typed */
+  keptWithResults: number;
+}
+
+/**
+ * Bring the lab orders of bills already made, where results are still to be
+ * entered, up to date with the catalogue as it is now (owner, 2083-08-16):
+ *
+ *   - a test added to a profile or package goes onto the order, on the
+ *     sample of its type (a new sample to collect when the order has none);
+ *   - a test taken out of one comes off, if nothing has been typed for it;
+ *     a test with a result typed stays, so no work is thrown away;
+ *   - a renamed test or profile, and the order tests print in, follow the
+ *     catalogue.
+ *
+ * Approved and sent-out results are never taken off, and keep the name and
+ * value they were approved with: a report shows what was validated. They do
+ * move to the profile table the catalogue now puts them in. A test ADDED to a profile or package goes
+ * onto every order that bills it, its results all approved or not (owner,
+ * 2083-08-17, at the NOA install: RA Factor added to Bone and Joint "overall
+ * on the report that is already made"). It waits in Result entry, and the report has it once it
+ * is approved.
+ * Units, ranges, values and methods need nothing here, because Result entry
+ * reads them from the catalogue already.
+ *
+ * `scope` narrows the orders looked at: those with a result for one test, or
+ * a line billing one profile or package (or a package holding that profile).
+ */
+export async function syncOpenOrdersToCatalogue(
+  scope: { testId?: string; groupId?: string } = {},
+): Promise<CatalogueSync> {
+  const out: CatalogueSync = { orders: 0, added: 0, removed: 0, updated: 0, keptWithResults: 0 };
+  const filters: string[] = [];
+  const args: string[] = [];
+  if (scope.testId) {
+    filters.push("EXISTS (SELECT 1 FROM lab_results x WHERE x.order_id = o.id AND x.test_id = ?)");
+    args.push(scope.testId);
   }
-
-  // The order's "Referred by" is the doctor picked on the bill (0037); none
-  // picked is Self, which the report prints for an empty value. It can still
-  // be corrected on the order page.
-  const referredBy = ctx.referredBy.trim();
-
-  const nextNo = async (name: string): Promise<number> => {
-    const r = await tx.execute({
-      sql: "UPDATE counters SET next_value = next_value + 1 WHERE name = ? RETURNING next_value",
-      args: [name],
-    });
-    return Number(r.rows[0]!.next_value) - 1;
-  };
-
-  const now = nowIso();
-  const orderId = ulid();
-  const orderNo = await nextNo("lab_order_no");
-  await tx.execute({
-    sql: `INSERT INTO lab_orders
-            (id, order_no, bill_id, patient_id, visit_id, date_ad, date_bs, referred_by, status,
-             report_token, created_by, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'sample_pending', ?, ?, ?, ?)`,
-    args: [orderId, orderNo, ctx.billId, ctx.patientId, ctx.visitId, ctx.dateAd, ctx.dateBs, referredBy, token, ctx.userId, now, now],
+  if (scope.groupId) {
+    filters.push(`EXISTS (SELECT 1 FROM bill_service_lines sl JOIN lab_test_groups g ON g.service_id = sl.service_id
+                   WHERE sl.bill_id = o.bill_id
+                     AND (g.id = ? OR EXISTS (SELECT 1 FROM lab_test_group_profiles gp WHERE gp.group_id = g.id AND gp.profile_id = ?)))`);
+    args.push(scope.groupId, scope.groupId);
+  }
+  const orders = await db().execute({
+    sql: `SELECT o.id, o.bill_id FROM lab_orders o
+           WHERE o.status <> 'cancelled'
+             ${filters.length ? `AND (${filters.join(" OR ")})` : ""}`,
+    args,
   });
 
-  // one sample per sample type
-  const sampleByType = new Map<string, string>();
-  for (const t of planned) {
-    if (!t.sampleTypeId || sampleByType.has(t.sampleTypeId)) continue;
-    const sampleId = ulid();
-    const code = `S-${String(await nextNo("lab_sample_no")).padStart(6, "0")}`;
-    await tx.execute({
-      sql: `INSERT INTO lab_samples (id, order_id, code, sample_type_id, sample_type_name, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, 'waiting', ?, ?)`,
-      args: [sampleId, orderId, code, t.sampleTypeId, t.sampleTypeName, now, now],
+  for (const o of orders.rows) {
+    const orderId = o.id as string;
+    // the bill's lines still standing (a line refunded in full has no tests)
+    const lines = await db().execute({
+      sql: `SELECT sl.id, sl.service_id FROM bill_service_lines sl
+             WHERE sl.bill_id = ? AND sl.service_id IS NOT NULL
+               AND sl.qty > IFNULL((SELECT SUM(r.qty) FROM sale_return_service_lines r WHERE r.bill_service_line_id = sl.id), 0)
+             ORDER BY sl.rowid`,
+      args: [o.bill_id as string],
     });
-    sampleByType.set(t.sampleTypeId, sampleId);
-  }
+    const planned = await planTests(
+      db(),
+      lines.rows.map((r) => ({ lineId: r.id as string, serviceId: r.service_id as string })),
+    );
+    const have = await db().execute({
+      sql: `SELECT ot.id AS ot_id, ot.bill_service_line_id AS line_id, ot.test_id, ot.test_name, ot.group_id,
+                   ot.group_name, ot.sort_order, ot.department_id, r.id AS result_id, r.status AS rs, r.test_name AS r_name
+              FROM lab_order_tests ot JOIN lab_results r ON r.order_test_id = ot.id
+             WHERE ot.order_id = ? AND r.status <> 'cancelled'`,
+      args: [orderId],
+    });
+    const samples = await db().execute({
+      sql: "SELECT id, sample_type_id, status FROM lab_samples WHERE order_id = ? AND status <> 'cancelled'",
+      args: [orderId],
+    });
 
-  // a test with no sample type has nothing to collect: it waits for its result straight away
-  for (const [i, t] of planned.entries()) {
-    const orderTestId = ulid();
-    const sampleId = t.sampleTypeId ? sampleByType.get(t.sampleTypeId) ?? null : null;
-    await tx.execute({
-      sql: `INSERT INTO lab_order_tests
-              (id, order_id, bill_service_line_id, test_id, test_name, department_id, sample_type_id,
-               group_id, group_name, status, sort_order, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      args: [orderTestId, orderId, t.lineId, t.id, t.name, t.departmentId, t.sampleTypeId, t.groupId, t.groupName,
-        sampleId ? "ordered" : "sample_collected", i, now, now],
-    });
-    await tx.execute({
-      sql: `INSERT INTO lab_results (id, order_id, order_test_id, test_id, test_name, sample_id, status, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      args: [ulid(), orderId, orderTestId, t.id, t.name, sampleId, now, now],
-    });
+    const key = (lineId: string, testId: string) => `${lineId}|${testId}`;
+    const plannedKeys = new Set(planned.map((t) => key(t.lineId, t.id)));
+    const haveByKey = new Map(have.rows.map((r) => [key(r.line_id as string, r.test_id as string), r]));
+    const isOpen = (s: string) => OPEN_RESULT.includes(`'${s}'`);
+
+    const now = nowIso();
+    const stmts: InStatement[] = [];
+    const toAdd: { t: PlannedTest; sortOrder: number }[] = [];
+    let changed = false;
+
+    for (const [i, t] of planned.entries()) {
+      const h = haveByKey.get(key(t.lineId, t.id));
+      if (!h) {
+        toAdd.push({ t, sortOrder: i });
+        continue;
+      }
+      if (!isOpen(h.rs as string)) {
+        // A finished result keeps its name and value as approved, but prints
+        // in the profile's table where the catalogue now has it (owner,
+        // 2083-08-17, NOA: RA Factor, approved on its own, belongs in Bone and
+        // Joint Screening now), in the catalogue's order.
+        const moved =
+          (h.group_id ?? null) !== t.groupId ||
+          (h.group_name ?? "") !== t.groupName ||
+          (h.department_id ?? null) !== t.departmentId;
+        if (!moved && Number(h.sort_order) === i) continue;
+        stmts.push({
+          sql: "UPDATE lab_order_tests SET group_id = ?, group_name = ?, sort_order = ?, department_id = ?, updated_at = ? WHERE id = ?",
+          args: [t.groupId, t.groupName, i, t.departmentId, now, h.ot_id as string],
+        });
+        if (moved) out.updated++;
+        changed = true;
+        continue;
+      }
+      const renamed =
+        h.test_name !== t.name ||
+        h.r_name !== t.name ||
+        (h.group_id ?? null) !== t.groupId ||
+        (h.group_name ?? "") !== t.groupName ||
+        (h.department_id ?? null) !== t.departmentId;
+      // the place on the report is renumbered silently: it shifts whenever a
+      // test is added above it
+      if (!renamed && Number(h.sort_order) === i) continue;
+      stmts.push(
+        {
+          sql: `UPDATE lab_order_tests SET test_name = ?, group_id = ?, group_name = ?, sort_order = ?, department_id = ?, updated_at = ?
+                 WHERE id = ?`,
+          args: [t.name, t.groupId, t.groupName, i, t.departmentId, now, h.ot_id as string],
+        },
+        { sql: "UPDATE lab_results SET test_name = ?, updated_at = ? WHERE id = ?", args: [t.name, now, h.result_id as string] },
+      );
+      if (renamed) out.updated++;
+      changed = true;
+    }
+
+    for (const [k, h] of haveByKey) {
+      if (plannedKeys.has(k)) continue;
+      if (h.rs === "pending") {
+        stmts.push(
+          { sql: "UPDATE lab_results SET status = 'cancelled', updated_at = ? WHERE id = ?", args: [now, h.result_id as string] },
+          { sql: "UPDATE lab_order_tests SET status = 'cancelled', updated_at = ? WHERE id = ?", args: [now, h.ot_id as string] },
+        );
+        out.removed++;
+        changed = true;
+      } else if (isOpen(h.rs as string)) {
+        out.keptWithResults++;
+      }
+    }
+
+    if (!changed && toAdd.length === 0) continue;
+
+    const tx = await db().transaction("write");
+    try {
+      for (const s of stmts) await tx.execute(s);
+      // a new test goes on the order's sample of its type; a type the order
+      // has no sample for gets one to collect
+      const sampleByType = new Map<string, { id: string; collected: boolean }>();
+      for (const s of samples.rows) {
+        const type = s.sample_type_id as string | null;
+        if (type && !sampleByType.has(type)) sampleByType.set(type, { id: s.id as string, collected: s.status === "collected" });
+      }
+      for (const { t, sortOrder } of toAdd) {
+        let sample: { id: string; collected: boolean } | null = null;
+        if (t.sampleTypeId) {
+          sample = sampleByType.get(t.sampleTypeId) ?? null;
+          if (!sample) {
+            sample = { id: await insertSample(tx, orderId, t, now), collected: false };
+            sampleByType.set(t.sampleTypeId, sample);
+          }
+        }
+        await insertOrderTest(tx, orderId, t, sortOrder, sample?.id ?? null,
+          !sample || sample.collected ? "sample_collected" : "ordered", now);
+        out.added++;
+      }
+      // a sample nothing live needs any more is no longer asked for
+      await tx.execute({
+        sql: `UPDATE lab_samples SET status = 'cancelled', updated_at = ?
+               WHERE order_id = ? AND status <> 'collected' AND status <> 'cancelled'
+                 AND NOT EXISTS (SELECT 1 FROM lab_results r WHERE r.sample_id = lab_samples.id AND r.status <> 'cancelled')`,
+        args: [now, orderId],
+      });
+      await tx.commit();
+    } catch (err) {
+      await tx.rollback();
+      throw err;
+    } finally {
+      tx.close();
+    }
+    out.orders++;
+    await refreshOrderStatus(orderId);
+    await markReleasedIfFinal(orderId);
   }
-  if (sampleByType.size === 0) {
-    await tx.execute({ sql: "UPDATE lab_orders SET status = 'result_pending' WHERE id = ?", args: [orderId] });
-  }
-  return token;
+  return out;
 }
 
 /**
@@ -732,6 +972,8 @@ export interface OrderResult {
   /** the test's short code, which formulas use to name it */
   shortCode: string;
   groupName: string;
+  /** the note of the profile it prints under (0041), read from the catalogue; "" or absent for none */
+  groupNote?: string;
   /** the package this test was billed in, "" when it was not part of one */
   packageName: string;
   departmentId: string | null;
@@ -771,7 +1013,7 @@ export interface OrderDetail {
   reportToken: string;
   signatoryIds: string[];
   releasedAt: string | null;
-  /** the first time a result was saved in Result entry (0032): "Sample Received on" */
+  /** the first time a result was saved in Result entry (0032): "Results Entered On" (was "Sample Received on") */
   receivedAt: string | null;
   viewCount: number;
   lastViewedAt: string | null;
@@ -828,6 +1070,7 @@ export async function getOrder(orderId: string): Promise<OrderDetail | null> {
     db().execute({ sql: "SELECT * FROM lab_samples WHERE order_id = ? ORDER BY code", args: [orderId] }),
     db().execute({
       sql: `SELECT r.*, ot.group_name, ot.sort_order, t.method, t.description, t.result_type, t.unit, t.select_options,
+                   (SELECT gn.description FROM lab_test_groups gn WHERE gn.id = ot.group_id) AS group_note,
                    t.short_code, t.formula, t.decimals, t.default_value,
                    (SELECT g.name FROM bill_service_lines bsl
                       JOIN lab_test_groups g ON g.service_id = bsl.service_id AND g.kind = 'package'
@@ -930,6 +1173,7 @@ export async function getOrder(orderId: string): Promise<OrderDetail | null> {
       testName: r.test_name as string,
       shortCode: (r.short_code as string | null) ?? "",
       groupName: (r.group_name as string) ?? "",
+      groupNote: (r.group_note as string | null) ?? "",
       packageName: (r.package_name as string | null) ?? "",
       departmentId: (r.department_id as string | null) ?? null,
       departmentName: (r.department_name as string | null) ?? "",
@@ -1107,7 +1351,7 @@ export async function saveResults(
     }
   }
   if (stmts.length === 0) throw new LabProblem("Nothing here can be changed any more.");
-  // "Sample Received on" on the report: the first save with a value in it, kept from then on (0032)
+  // "Results Entered On" on the report (was "Sample Received on"): the first save with a value in it, kept from then on (0032)
   if (typedSomething) {
     stmts.push({ sql: "UPDATE lab_orders SET received_at = COALESCE(received_at, ?) WHERE id = ?", args: [at, orderId] });
   }

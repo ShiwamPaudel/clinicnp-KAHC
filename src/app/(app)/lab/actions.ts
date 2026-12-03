@@ -18,6 +18,7 @@ import {
   sendBackResults,
   reopenResults,
   setOrderDetails,
+  syncOpenOrdersToCatalogue,
   LabProblem,
 } from "@/lib/repos/lab-orders";
 import {
@@ -59,6 +60,40 @@ function refreshLab(orderId?: string) {
     revalidatePath(`/lab/orders/${orderId}`);
     revalidatePath(`/lab/results/${orderId}`);
     revalidatePath(`/lab/approval/${orderId}`);
+  }
+}
+
+/**
+ * After a test, profile or package is saved: bills already made, where
+ * results are still to be entered, follow the catalogue as it is now.
+ */
+async function followCatalogue(userId: string, scope: { testId?: string; groupId?: string }) {
+  const sync = await syncOpenOrdersToCatalogue(scope);
+  if (sync.orders > 0) {
+    await recordAudit(userId, "lab_orders.catalogue_followed", { ...scope, ...sync });
+    refreshLab();
+  }
+  return sync;
+}
+
+/** Bring every open lab order up to date with the catalogue now (one button). */
+export async function syncOpenOrdersAction(): Promise<LabActionResult> {
+  try {
+    const user = await gate("lab.catalog");
+    const s = await followCatalogue(user.id, {});
+    if (s.orders === 0) return { ok: true, userMessage: "Every bill waiting for results already matches the tests and profiles." };
+    const parts = [
+      s.added > 0 ? `${s.added} test${s.added === 1 ? "" : "s"} added` : "",
+      s.removed > 0 ? `${s.removed} taken off` : "",
+      s.updated > 0 ? `${s.updated} renamed` : "",
+    ].filter(Boolean);
+    const kept = s.keptWithResults > 0 ? ` ${s.keptWithResults} kept because a result was already typed.` : "";
+    return {
+      ok: true,
+      userMessage: `${s.orders} bill${s.orders === 1 ? "" : "s"} updated${parts.length ? ` (${parts.join(", ")})` : ""}.${kept}`,
+    };
+  } catch (err) {
+    return handle(err);
   }
 }
 
@@ -325,6 +360,7 @@ export async function saveTestAction(input: unknown): Promise<LabActionResult> {
       const dropped = await dropOpenResultsOfTest(id);
       if (dropped > 0) await recordAudit(user.id, "lab_test.results_dropped", { testId: id, count: dropped });
     }
+    await followCatalogue(user.id, { testId: id });
     if (previousRatePaisa != null && previousRatePaisa !== parsed.data.ratePaisa) {
       await recordAudit(user.id, "service.rate_changed", { labTestId: id, from: previousRatePaisa, to: parsed.data.ratePaisa });
     }
@@ -344,6 +380,7 @@ const profileSchema = z.object({
   ratePaisa: z.number().int().min(0),
   vatApplicable: z.boolean(),
   testIds: z.array(z.string()).max(80),
+  description: z.string().max(2000, "Keep the note on the report under 2,000 characters").optional(),
 });
 
 export async function saveProfileAction(input: unknown): Promise<LabActionResult> {
@@ -353,6 +390,7 @@ export async function saveProfileAction(input: unknown): Promise<LabActionResult
     if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Please check the details.");
     const { id, previousRatePaisa } = await saveProfile(parsed.data);
     await recordAudit(user.id, parsed.data.id ? "lab_profile.updated" : "lab_profile.created", { profileId: id, name: parsed.data.name });
+    await followCatalogue(user.id, { groupId: id });
     if (previousRatePaisa != null && previousRatePaisa !== parsed.data.ratePaisa) {
       await recordAudit(user.id, "service.rate_changed", { labProfileId: id, from: previousRatePaisa, to: parsed.data.ratePaisa });
     }
@@ -377,6 +415,7 @@ export async function savePackageAction(input: unknown): Promise<LabActionResult
     if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Please check the details.");
     const { id, previousRatePaisa } = await saveProfile({ ...parsed.data, kind: "package" });
     await recordAudit(user.id, parsed.data.id ? "lab_package.updated" : "lab_package.created", { packageId: id, name: parsed.data.name });
+    await followCatalogue(user.id, { groupId: id });
     if (previousRatePaisa != null && previousRatePaisa !== parsed.data.ratePaisa) {
       await recordAudit(user.id, "service.rate_changed", { labPackageId: id, from: previousRatePaisa, to: parsed.data.ratePaisa });
     }
@@ -446,6 +485,7 @@ const labSettingsSchema = z.object({
   pageNote: z.string().max(400, "Keep the note on every page under 400 characters"),
   endNote: z.string().max(2000, "Keep the note at the end under 2,000 characters"),
   lastPageNote: z.string().max(1000, "Keep the note on the last page under 1,000 characters").default(""),
+  signaturesLastPageOnly: z.boolean().default(false),
 });
 
 export async function saveLabSettingsAction(input: unknown): Promise<LabActionResult> {

@@ -423,7 +423,7 @@ export async function bookChecks(): Promise<BookCheck[]> {
     ok: unassigned === 0,
     booksPaisa: unassigned,
     screenPaisa: null,
-    help: "Some supplier or laboratory payments were made by bank or cheque without choosing the bank. Move the amount with a cash and bank transfer.",
+    help: "Some supplier or laboratory payments were made by bank or cheque without choosing the bank. Choose the main bank under Account heads, or move the amount with a cash and bank transfer.",
   });
 
   const opening = bal("sys:opening");
@@ -445,7 +445,7 @@ export async function bookChecks(): Promise<BookCheck[]> {
     booksPaisa: qr,
     screenPaisa: null,
     info: true,
-    help: "QR payments wait here until the wallet pays them into the bank. Record that with a cash and bank transfer.",
+    help: "QR payments wait here until the wallet pays them into the bank. Choose the main bank under Account heads, or enter each move as a cash and bank transfer.",
   });
 
   return checks;

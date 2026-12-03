@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Field } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { LogoUpload, type ImageCopy } from "@/components/app/logo-upload";
 import { saveLabSettingsAction, saveSignatoryAction } from "@/app/(app)/lab/actions";
@@ -21,6 +22,8 @@ export interface ReportSettingsValue {
   pageNote: string;
   endNote: string;
   lastPageNote: string;
+  /** 0040: the signatures on the last page only, instead of on every page */
+  signaturesLastPageOnly: boolean;
 }
 
 export interface SignatoryValue {
@@ -84,6 +87,7 @@ export function ReportSettings({ initial, signatories }: { initial: ReportSettin
         pageNote: v.pageNote,
         endNote: v.endNote,
         lastPageNote: v.lastPageNote,
+        signaturesLastPageOnly: v.signaturesLastPageOnly,
       });
       if (res.ok) {
         toast.success(strings.saved);
@@ -150,6 +154,16 @@ export function ReportSettings({ initial, signatories }: { initial: ReportSettin
               onChange={(e) => setV({ ...v, lastPageNote: e.target.value })}
               className={NOTE_CLASS}
             />
+          </Field>
+          <Field label="Where the signatures print" htmlFor="sig-where" hint="On a report of one page, both print the same">
+            <Select
+              id="sig-where"
+              value={v.signaturesLastPageOnly ? "last" : "every"}
+              onChange={(e) => setV({ ...v, signaturesLastPageOnly: e.target.value === "last" })}
+            >
+              <option value="every">On every page</option>
+              <option value="last">On the last page only</option>
+            </Select>
           </Field>
         </div>
         <div className="mt-4 flex justify-end">

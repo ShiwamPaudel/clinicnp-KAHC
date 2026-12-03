@@ -49,6 +49,7 @@ const ACTION_LABEL: Record<string, string> = {
   "lab_test.updated": "Lab test changed",
   "lab_profile.created": "Lab profile added",
   "lab_profile.updated": "Lab profile changed",
+  "lab_orders.catalogue_followed": "Bills waiting for results updated to the current tests",
   "lab.report_settings": "Lab report letterhead changed",
   "lab.signature_added": "Report signature added",
   "lab.signature_changed": "Report signature changed",

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { PAGE_HEIGHT_MM } from "@/lib/report-page";
 
 /**
  * report-last-page.tsx — puts the last page's foot (signatures, the every-page
@@ -8,8 +9,9 @@ import { useEffect, useRef } from "react";
  * printed page (0038, owner 2083-08-15).
  *
  * The ordinary foot is drawn by the browser identically on every page and
- * cannot know which page is the last. So when a last-page note is set, a copy
- * of the foot with the note under the signatures is placed after the report,
+ * cannot know which page is the last. So when a last-page note is set, or the
+ * signatures print on the last page only (0040), a copy of the foot with
+ * those parts ("extras", .report-last-extra) is placed after the report,
  * pushed down to the bottom of the last page, and painted over the ordinary
  * foot there. How far to push it is worked out here, just before printing:
  * the report body is laid into page-high columns, which the browser breaks
@@ -18,8 +20,8 @@ import { useEffect, useRef } from "react";
  * already there, the foot starts a page of its own.
  */
 
-/** A4 height less the bottom margin "Page X of Y" sits in (report-print-view). */
-const PAGE_MM = 297 - 7;
+/** A4 height: the page has no margin of its own (lib/report-page.ts). */
+const PAGE_MM = PAGE_HEIGHT_MM;
 /** Slack, so a rounding difference never pushes the foot onto a page of its own. */
 const SLACK_MM = 1.5;
 
@@ -34,15 +36,17 @@ export function LastPagePlacer() {
       const thead = root.querySelector("thead");
       const cell = root.querySelector<HTMLElement>(".report-body-cell");
       const foot = root.querySelector<HTMLElement>(".report-last-foot");
-      const note = root.querySelector<HTMLElement>(".report-last-note");
-      if (!thead || !cell || !foot || !note) return;
+      if (!thead || !cell || !foot) return;
+      // what the last page's foot has that every page's does not: the note,
+      // and the signatures when they print on the last page only
+      const extras = Array.from(foot.querySelectorAll<HTMLElement>(".report-last-extra"));
 
       // everything in millimetres, measured against the sheet's own 210 mm
       const scale = root.getBoundingClientRect().width / 210;
       if (!scale) return;
       const mm = (px: number) => px / scale;
       const theadMm = mm(thead.getBoundingClientRect().height);
-      const noteMm = mm(note.getBoundingClientRect().height);
+      const noteMm = extras.reduce((sum, el) => sum + mm(el.getBoundingClientRect().height), 0);
       const footMm = mm(foot.getBoundingClientRect().height) - noteMm;
       const bodyMm = PAGE_MM - theadMm - footMm;
       if (bodyMm <= 20) return;

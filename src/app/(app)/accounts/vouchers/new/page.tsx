@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { requirePermission, can } from "@/lib/session";
-import { listAccounts, listPartyChoices } from "@/lib/repos/accounts";
+import { listAccounts, listPartyChoices, getMainBankId, STANDS_FOR_MAIN_BANK } from "@/lib/repos/accounts";
 import { isVoucherType, VOUCHER_LABEL, VOUCHER_TYPES, type VoucherType } from "@/lib/accounting";
 import { bsToDbText, today } from "@/lib/bs";
 import { VoucherForm } from "@/components/accounts/voucher-form";
@@ -14,7 +14,9 @@ export default async function NewVoucherPage({
   const sp = await searchParams;
   const type: VoucherType = isVoucherType(sp.type) ? sp.type : "payment";
   const user = await requirePermission(type === "opening" ? "accounts.setup" : "accounts.post");
-  const [accounts, parties] = await Promise.all([listAccounts(false), listPartyChoices()]);
+  const [all, parties, mainBank] = await Promise.all([listAccounts(false), listPartyChoices(), getMainBankId()]);
+  // with a main bank, QR and "Bank (account not chosen)" are that bank: not offered
+  const accounts = mainBank ? all.filter((a) => !STANDS_FOR_MAIN_BANK.includes(a.id)) : all;
   const canOpen = can(user, "accounts.setup");
   const initialParty = sp.pt && sp.pid ? `p:${sp.pt}:${sp.pid}` : undefined;
 

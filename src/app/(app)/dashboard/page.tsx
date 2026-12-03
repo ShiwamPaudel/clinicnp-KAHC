@@ -118,7 +118,7 @@ export default async function DashboardPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {modules.pharmacy && (
                 <Stat
-                  label="From the shelf"
+                  label="Pharmacy Sales"
                   value={formatPaisa(clinic.medicinesPaisa)}
                 />
               )}

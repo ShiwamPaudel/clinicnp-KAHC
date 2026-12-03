@@ -177,11 +177,31 @@ export function evaluateFormula(src: string, lookup: (name: string) => number | 
 /** Decimals used when a test does not set its own. */
 export const DEFAULT_DECIMALS = 2;
 
-/** A worked-out value as typed into the box: rounded to the test's decimals. */
+/**
+ * A worked-out value as typed into the box: rounded to the test's decimals,
+ * with no zeros left at the end of the decimals (owner, 2083-08-17: 0.80 is
+ * 0.8, 3.00 is 3; 0.08 stays 0.08). The decimals are the most it shows.
+ */
 export function formatCalculated(v: number, decimals: number | null): string {
   const d = decimals == null ? DEFAULT_DECIMALS : Math.min(6, Math.max(0, Math.trunc(decimals)));
-  const s = v.toFixed(d);
-  return s === "-0" || /^-0\.0*$/.test(s) ? s.slice(1) : s;
+  const s = dropTrailingZeros(v.toFixed(d));
+  return s === "-0" ? "0" : s;
+}
+
+/**
+ * A saved value as shown: a worked-out one without trailing zeros (results
+ * calculated before 2083-08-17 were saved as "0.80"); a typed one as typed.
+ */
+export function shownCalculated(text: string, fields: { parameterId: string | null; formula: string }[], parameterId: string | null): string {
+  const f = fields.find((x) => x.parameterId === parameterId);
+  return f && f.formula.trim() ? dropTrailingZeros(text) : text;
+}
+
+/** "0.80" → "0.8", "3.00" → "3", "0.08" and "12" as they are. Anything that is not a plain number comes back unchanged. */
+export function dropTrailingZeros(text: string): string {
+  const t = text.trim();
+  if (!/^[-+]?\d+\.\d+$/.test(t)) return text;
+  return t.replace(/\.?0+$/, "");
 }
 
 /** One result box on an order, as the calculation sees it. */

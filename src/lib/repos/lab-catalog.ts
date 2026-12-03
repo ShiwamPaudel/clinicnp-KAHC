@@ -610,6 +610,8 @@ export interface LabProfile {
   shortCode: string;
   departmentId: string | null;
   departmentName: string;
+  /** the profile's note on the report, after its table (0041); "" for none */
+  description: string;
   active: boolean;
   ratePaisa: number;
   vatApplicable: boolean;
@@ -694,6 +696,7 @@ export async function listProfiles(kind?: GroupKind): Promise<LabProfile[]> {
     shortCode: (r.short_code as string) ?? "",
     departmentId: (r.department_id as string | null) ?? null,
     departmentName: (r.department_name as string | null) ?? "",
+    description: (r.description as string | null) ?? "",
     active: Number(r.active) === 1,
     ratePaisa: Number(r.rate_paisa),
     vatApplicable: Number(r.vat_applicable) === 1,
@@ -714,6 +717,8 @@ export interface ProfileInput {
   ratePaisa: number;
   vatApplicable: boolean;
   testIds: string[];
+  /** the note on the report, after the profile's table (0041); left as it is when not given */
+  description?: string;
   /** packages only: the profiles it holds */
   profileIds?: string[];
   /**
@@ -796,13 +801,16 @@ export async function saveProfile(input: ProfileInput): Promise<{ id: string; pr
     ),
     existing
       ? {
-          sql: "UPDATE lab_test_groups SET name = ?, short_code = ?, department_id = ?, active = ?, updated_at = ? WHERE id = ?",
-          args: [input.name, input.shortCode, input.departmentId, input.active ? 1 : 0, now, id],
+          sql: `UPDATE lab_test_groups SET name = ?, short_code = ?, department_id = ?, active = ?,
+                  description = COALESCE(?, description), updated_at = ? WHERE id = ?`,
+          args: [input.name, input.shortCode, input.departmentId, input.active ? 1 : 0,
+            input.description === undefined ? null : input.description.trim(), now, id],
         }
       : {
-          sql: `INSERT INTO lab_test_groups (id, service_id, name, short_code, department_id, active, kind, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          args: [id, serviceId, input.name, input.shortCode, input.departmentId, input.active ? 1 : 0, kind, now, now],
+          sql: `INSERT INTO lab_test_groups (id, service_id, name, short_code, department_id, active, kind, description, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          args: [id, serviceId, input.name, input.shortCode, input.departmentId, input.active ? 1 : 0, kind,
+            (input.description ?? "").trim(), now, now],
         },
     { sql: "DELETE FROM lab_test_group_items WHERE group_id = ?", args: [id] },
     { sql: "DELETE FROM lab_test_group_profiles WHERE group_id = ?", args: [id] },
