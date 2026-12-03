@@ -20,6 +20,7 @@
     "audit": "node scripts/audit.mjs",
     "a11y": "node scripts/a11y.mjs",
     "db:import-items": "tsx db/import-items.ts",
+    "db:import-lab-catalogue": "tsx db/import-lab-catalogue.ts",
     "alert-keys": "node scripts/alert-keys.mjs",
     "postinstall": "node scripts/copy-ort.mjs"
   },
