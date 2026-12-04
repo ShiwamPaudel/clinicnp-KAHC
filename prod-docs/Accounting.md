@@ -42,7 +42,8 @@ on the day it is cancelled and keeps the original on its own day.
 | Opening stock | Medicine stock | Opening balances (to be moved) |
 
 **Main bank (0039, D-241, owner 2083-08-17).** Under Account heads the accountant
-picks the clinic's main bank (KAHC: none chosen yet). Once chosen, the books
+picks the clinic's main bank (KAHC: **HIMALAYAN BANK LTD**, Itahari branch, chosen
+2083-08-18; the built-in "Bank (account not chosen)" switched off, as at NOA, D-250). Once chosen, the books
 read **QR / wallet collections** and **Bank (account not chosen)** as that
 bank on every day, past and future (`JOURNAL_SQL` maps them; the documents
 are unchanged): money taken by QR is in the bank, and a supplier or
