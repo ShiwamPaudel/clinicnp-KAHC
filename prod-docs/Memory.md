@@ -68,6 +68,7 @@
 - 2083-08-07 C-036: typecheck clean, **59 files / 624 tests** green.
 - 2083-08-08 C-037: typecheck clean, **60 files / 633 tests** green, `pnpm build` passes on a scratch DB.
 - 2083-08-09: **0032 applied to KAHC** (owner allowed it; 32 migrations). Deploy this code only with 0032 in place: saving results writes `lab_orders.received_at`.
+- 2083-08-18 C-054: typecheck clean, **74 files / 755 tests** green; **live's lab catalogue made NOA's** (D-249; backup `.backups/kahc-before-lab-catalogue-2026-12-04T03-56-38-953Z.json.gz`, after `kahc-after-lab-catalogue-2026-12-04T05-01-52-630Z.json.gz`). Live has 3 open lab orders from that morning, left as billed: **do not press "Update bills waiting for results"** unless the owner wants them rebuilt to the new package. No migration.
 - 2083-08-18 C-053: typecheck clean, **73 files / 747 tests** green; **0039–0041 applied to KAHC** (owner allowed it; 41 migrations; backup `.backups/kahc-before-0039-0041-2026-12-03T18-52-16-849Z.json.gz`). Deploy this code only with them in place. Main bank not chosen; the lab catalogue sync not run on live (0 orders).
 - 2083-08-16 C-052: typecheck clean, **69 files / 714 tests** green; a leading zero on lab results typed as ".4" (D-238). No migration. **Deploy the code** for it to reach the clinic.
 - 2083-08-16 C-051: data only (no code, no migration): **opening stock on live** from `MEDI STOCK.xlsx`, 39 batches, 18 items created, 3 amended (D-237). Live now holds stock; every batch is a real shelf count.
@@ -389,6 +390,7 @@
 | D-246 | **A profile has its own Note on the report** (0041 `lab_test_groups.description`, Lab → Profiles, 2,000 characters), printed once, named, after the profile's closed table, before its tests' notes; read live from the catalogue (`OrderResult.groupNote`), so existing reports show it; a package save keeps it (`COALESCE`). Dashboard tile "From the shelf" → **Pharmacy Sales**. All 15 KAHC profiles start empty. Same change as the NOA install, applied here from the same code base (C-053), its D-252 | Owner (NOA), 2083-08-17. |
 | D-247 | **A calculated lab value has no zeros at the end of its decimals** (`formatCalculated` → `dropTrailingZeros`: 0.80 → 0.8, 3.00 → 3; 0.08, 10.04 unchanged; "-0" → "0"); values already saved as "0.80" show "0.8" on the report and in Approval (`shownCalculated`, only where the field has a formula). Typed values never touched. Same change as the NOA install, applied here from the same code base (C-053), its D-253 | Owner (NOA): "0.80, only 0.8 … if it's 0.08, leave it". |
 | D-248 | **Every row of a report department uses the same columns** (`columns()` in `report-sheet.tsx`): the Method track is `minmax(calc(<longest method letters> × 0.5em + 8px), 17fr)` for the whole department, computed once and passed to each row. KAHC's own fix on top of D-242: each row is its own grid, so a one-line long method ("Chemiluminescence immunoassay") widened only its row's last column and pushed its Result, Unit and Range out of line with the heading (seen in the KAHC print check; NOA's code has the same gap). Pinned in `report-notes.test.tsx` | Found in the C-053 browser check. |
+| D-249 | **KAHC's lab catalogue is NOA's, exactly, as of 2083-08-18 (2026-12-04)**, from NOA's read-only export `noa-lab-catalogue.json` (SHA-256 2b2cd8a2…76ae1f, exported 2026-12-03T18:30Z; not committed: it holds signature images) with `pnpm db:import-lab-catalogue --from <file> [--yes / --check]` (`db/import-lab-catalogue.ts`): rows matched by id, then name; every column copied except the letterhead (`header_image`, `footer_image`), `lab_settings.service_group_id` and lab services' group, which stay KAHC's; profile / package contents rewritten in NOA's order; one batch, FK check, then compared with the file. All KAHC rows matched NOA's by id, so nothing was only on KAHC. Result: 133 tests (16 new: Urine / Stool Routine rebuilt as 6 tests with 25 values, the old 15 single tests switched off; Dental and Opthalmo Screening), 50 values, 15 profiles and packages; Occult Blood Rs 250 → off at Rs 0; Whole Body Checkup (Rs 4,000) as NOA's, 18 items, **Vitamin D back in it** (KAHC staff had taken it out that morning; the owner chose NOA's exactly); VDRL out of Serology Test; RA Factor in Bone and Joint Screening; NOA's notes, ranges, formulas, departments. **The 3 open lab orders of that morning were not changed** (they keep the 11 old urine tests; "Update bills waiting for results" not pressed). Checked twice: the importer's own comparison and a separate column-by-column check of every column in the file (C-054) | Owner: "Everything same as NOA. Run the Necessary Imports". |
 *(Add D-036+ as they happen. Assumptions use the `ASSUMPTION:` prefix.)*
 
 ---
@@ -1420,3 +1422,21 @@ reads "Namo Om Aarogya Healthcare Pvt. Ltd., Lalitpur" (seen in the print
 check): flagged to the owner, not touched.
 **Verified:** typecheck; full suite 747; sweep only the known "http:" line;
 Chromium print to PDF, 86 scenarios with KAHC's report settings (D-244, D-245).
+
+### C-054  ·  2083-08-18  ·  KAHC's lab catalogue made NOA's
+
+Step 2 of the NOA brief: `db/import-lab-catalogue.ts` (`pnpm
+db:import-lab-catalogue`, tested in `lab-catalogue-import.integration.test.ts`,
+8 tests) and the import on live (D-249). Dry run shown to the owner first, then
+redone the next morning because live had moved: 3 bills / lab orders that
+morning (Whole Body Checkups, samples pending) and a staff edit taking Vitamin D
+out of the package. The owner chose NOA's exactly. **Live:** full backup
+(restored to a scratch file DB, counts and FK clean, identical to the rehearsed
+copy); rehearsed on that copy; then `--yes` on live: 477 statements, FK clean,
+0 differences; `--check` 0 differences. **Checked separately** on a dump of live
+taken after: every column in NOA's file, the order of every profile's and
+package's contents and of every test's values: 0 problems; no other table
+changed (only `rate_limits`, from logins); the 3 orders untouched; letterhead,
+lab service group and non-lab services untouched. This docs commit pushed by
+me at the owner's word ("commit and push yourself"); C-053's commits and the
+importer were already on origin.
