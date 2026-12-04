@@ -154,7 +154,15 @@ export default async function BillDetailPage({
             isAdmin={can(user, "bills.cancel")}
             canCancel={bill.status !== "cancelled" && !bill.yearClosed}
             yearClosed={bill.yearClosed}
-            paidBackPaisa={dues ? dues.receivedPaisa : 0}
+            // what cancelling undoes and hands back: live payments against its
+            // dues, not one from a pre-booking's advance (that goes back to the booking)
+            paidBackPaisa={
+              dues
+                ? dues.payments
+                    .filter((p) => !p.voided && p.method !== "advance")
+                    .reduce((s, p) => s + p.amountPaisa, 0)
+                : 0
+            }
           />
         </div>
 

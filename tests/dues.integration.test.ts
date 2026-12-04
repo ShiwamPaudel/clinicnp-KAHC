@@ -454,6 +454,81 @@ describe("cancelling a bill on dues", () => {
   });
 });
 
+describe("a cancelled bill is as if it never happened (owner, 2083-08-18)", () => {
+  it("hands back what was paid at the counter and later, and puts the stock back", async () => {
+    const { receiveDuePayment, listOwedBills } = await import("@/lib/repos/dues");
+    const { cancelBill } = await import("@/lib/repos/bills");
+    const { cashBook } = await import("@/lib/repos/ledger");
+    const stock = async () =>
+      Number((await q("SELECT SUM(remaining_base_qty) AS s FROM batches WHERE item_id = ?", [itemId]))[0]!.s);
+    const cashBefore = (await cashBook(TODAY_AD, TODAY_AD)).closingPaisa;
+    const stockBefore = await stock();
+
+    // Rs 40: Rs 10 paid at the counter in cash, Rs 15 paid later in cash, Rs 5 later by QR
+    await sell({ id: "B-never", qty: 4, method: "credit", patientId: hari, paidNowPaisa: 1_000, paidNowMethod: "cash" });
+    await receiveDuePayment({
+      receiptId: ulid(), billIds: ["B-never"], amountPaisa: 1_500, method: "cash",
+      note: "", dateAd: TODAY_AD, dateBs: TODAY_BS, userId: "u1",
+    });
+    await receiveDuePayment({
+      receiptId: ulid(), billIds: ["B-never"], amountPaisa: 500, method: "qr",
+      note: "", dateAd: TODAY_AD, dateBs: TODAY_BS, userId: "u1",
+    });
+    expect((await cashBook(TODAY_AD, TODAY_AD)).closingPaisa - cashBefore).toBe(2_500);
+    expect(stockBefore - (await stock())).toBe(4);
+
+    await cancelBill("B-never", "u2");
+
+    // the drawer is back where it was, the stock too, and nothing is owed
+    expect((await cashBook(TODAY_AD, TODAY_AD)).closingPaisa).toBe(cashBefore);
+    expect(await stock()).toBe(stockBefore);
+    expect((await listOwedBills()).some((b) => b.id === "B-never")).toBe(false);
+    const live = await q("SELECT COUNT(*) AS n FROM due_payments WHERE bill_id = 'B-never' AND voided_at IS NULL");
+    expect(Number(live[0]!.n)).toBe(0);
+    // the audit line says how much of the dues money went back
+    const audit = await q("SELECT detail_json FROM audit_log WHERE action = 'bill_cancelled' AND detail_json LIKE '%B-never%'");
+    expect(JSON.parse(String(audit[0]!.detail_json))).toEqual({ billId: "B-never", duesRefundedPaisa: 2_000 });
+    // the bank (QR) and the patient's account net to nothing either
+    const { JOURNAL_SQL } = await import("@/lib/repos/ledger");
+    const { db } = await import("@/lib/db");
+    const journal = `SELECT * FROM (${JOURNAL_SQL}) j
+        WHERE j.src_id = 'B-never' OR j.src_id IN (SELECT id FROM due_payments WHERE bill_id = 'B-never')
+           OR j.src_id IN (SELECT receipt_id FROM due_payments WHERE bill_id = 'B-never')`;
+    const range = { from: "1900-01-01", to: "2999-12-31" };
+    const lines = (await db().execute({ sql: journal, args: range })).rows;
+    // the sale, two payments, and their reversals were all booked
+    expect(lines.some((l) => l.src === "bill")).toBe(true);
+    expect(lines.some((l) => l.src === "bill_cancel")).toBe(true);
+    expect(lines.filter((l) => l.src === "due_void").length).toBeGreaterThan(0);
+    const net = (
+      await db().execute({
+        sql: `SELECT account_id, SUM(dr) - SUM(cr) AS bal FROM (${journal}) GROUP BY account_id HAVING SUM(dr) - SUM(cr) <> 0`,
+        args: range,
+      })
+    ).rows;
+    expect(net).toEqual([]);
+  });
+
+  it("is refused on a bill that already has a sales return, so nothing goes back twice", async () => {
+    const { cancelBill, BillCancelProblem } = await import("@/lib/repos/bills");
+    // its payments (and whether each is undone) and the stock, before and after
+    const snapshot = async () => ({
+      pays: await q("SELECT id, voided_at FROM due_payments WHERE bill_id = 'B2' ORDER BY id"),
+      stock: (await q("SELECT SUM(remaining_base_qty) AS s FROM batches WHERE item_id = ?", [itemId]))[0]!.s,
+    });
+    const before = await snapshot();
+    expect(before.pays.length).toBeGreaterThan(0);
+    await expect(cancelBill("B2", "u2")).rejects.toThrow(
+      "This bill already has a return against it, so it cannot be cancelled as well.",
+    );
+    await expect(cancelBill("B2", "u2")).rejects.toBeInstanceOf(BillCancelProblem);
+    // nothing moved: no payment undone, no stock back
+    expect(await snapshot()).toEqual(before);
+    const b = (await q("SELECT status FROM bills WHERE id = 'B2'"))[0]!;
+    expect(b.status).not.toBe("cancelled");
+  });
+});
+
 describe("a credit bill made by the old counter, after the migration but before the deploy", () => {
   it("is read as owing its whole total, never as paid", async () => {
     // Exactly what the code before 0019 inserts: no due_paisa, so it takes

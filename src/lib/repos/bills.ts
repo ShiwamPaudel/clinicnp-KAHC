@@ -1126,7 +1126,24 @@ export async function getBillDetail(id: string): Promise<BillDetail | null> {
   };
 }
 
-/** Cancel a bill (Admin): restore its stock, mark Cancelled, keep the number. */
+/** A bill that has a sales return cannot also be cancelled: the stock and the money would go back twice. */
+export class BillCancelProblem extends Error {
+  constructor(public userMessage: string) {
+    super(userMessage);
+    this.name = "BillCancelProblem";
+  }
+}
+
+/**
+ * Cancel a bill (Admin): as if it never happened (owner, 2083-08-18). It keeps
+ * its number and stays in the register marked Cancelled; every medicine goes
+ * back to the batch it came from; everything paid on it goes back out of the
+ * cash or bank it came into: what was paid at the counter (the books reverse
+ * the bill) and anything paid later against its dues (those payments are
+ * undone). The reversal is dated the day of the cancelling (0025): the money
+ * really was in the drawer until then, and the days already closed stay as
+ * they were counted.
+ */
 export async function cancelBill(id: string, userId: string): Promise<void> {
   await assertBillYearOpen(id);
   const bill = await db().execute({
@@ -1135,6 +1152,15 @@ export async function cancelBill(id: string, userId: string): Promise<void> {
   });
   if (!bill.rows[0]) throw new Error("bill not found");
   if ((bill.rows[0].status as string) === "cancelled") return;
+  // Sales returns are no longer made (owner, 2083-08-18), but one made before
+  // would be given back a second time by cancelling.
+  const returned = await db().execute({
+    sql: "SELECT COUNT(*) AS n FROM sale_returns WHERE bill_id = ?",
+    args: [id],
+  });
+  if (Number(returned.rows[0]!.n) > 0) {
+    throw new BillCancelProblem("This bill already has a return against it, so it cannot be cancelled as well.");
+  }
 
   const allocs = await db().execute({
     sql: `SELECT bb.batch_id, bb.base_qty, bl.item_id
@@ -1164,10 +1190,23 @@ export async function cancelBill(id: string, userId: string): Promise<void> {
     await cancelLabOrderForBill(tx, id, "Bill cancelled");
     // a bill issued from a pre-booking gives its advance back to the booking
     await releaseBookingOnBillCancelTx(tx, id, userId, now);
+    // and money paid later against its dues is handed back too: those
+    // payments are undone, which takes them out of the cash or bank today
+    const paidLater = await tx.execute({
+      sql: `SELECT IFNULL(SUM(amount_paisa), 0) AS s FROM due_payments
+             WHERE bill_id = ? AND voided_at IS NULL AND method <> 'advance'`,
+      args: [id],
+    });
+    const duesRefundedPaisa = Number(paidLater.rows[0]!.s);
+    await tx.execute({
+      sql: `UPDATE due_payments SET voided_at = ?, voided_by = ?
+             WHERE bill_id = ? AND voided_at IS NULL AND method <> 'advance'`,
+      args: [now, userId, id],
+    });
     await tx.execute({
       sql: `INSERT INTO audit_log (id, user_id, action, detail_json, at)
             VALUES (?, ?, 'bill_cancelled', ?, ?)`,
-      args: [ulid(), userId, JSON.stringify({ billId: id }), now],
+      args: [ulid(), userId, JSON.stringify({ billId: id, duesRefundedPaisa }), now],
     });
     await tx.commit();
   } catch (err) {

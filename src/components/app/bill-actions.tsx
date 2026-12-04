@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Printer, Ban, RotateCcw } from "lucide-react";
-import Link from "next/link";
+import { Printer, Ban } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/toast";
@@ -27,7 +26,7 @@ export function BillActions({
   canCancel: boolean;
   /** A closed year is readable and printable, never changeable (D-029). */
   yearClosed?: boolean;
-  /** on a bill on dues: money already paid back against it since */
+  /** on a bill on dues: money paid against its dues since; cancelling hands it back too */
   paidBackPaisa?: number;
 }) {
   const router = useRouter();
@@ -52,16 +51,6 @@ export function BillActions({
         <Printer className="h-4 w-4" />
         Reprint
       </Button>
-      {/* A closed year is otherwise read-and-print only, but a refund is
-          money owed to a person who is standing at the counter now. It goes
-          into the year that is open, referencing this bill, so the closed
-          year's own figures never move. */}
-      <Link href={`/bills/${billId}/return`}>
-        <Button variant="secondary">
-          <RotateCcw className="h-4 w-4" />
-          {yearClosed ? "Refund" : "Sales return"}
-        </Button>
-      </Link>
       {isAdmin && canCancel && (
         <Button variant="destructive" onClick={() => setConfirmCancel(true)}>
           <Ban className="h-4 w-4" />
@@ -85,14 +74,15 @@ export function BillActions({
         }
       >
         <p className="text-[14px] text-sage-700">
-          The bill stays in the register marked <b>Cancelled</b> and keeps its
-          number. The stock goes back to the shelf.
+          The bill will be as if it never happened. Everything paid on it comes
+          back out of the cash or bank it went into, so hand that money back.
+          Any medicines go back on the shelf. The bill stays in the register
+          marked <b>Cancelled</b> and keeps its number.
         </p>
         {paidBackPaisa > 0 && (
           <p className="mt-3 rounded-[8px] bg-warn-100 px-3 py-2 text-[14px] text-warn-600">
-            {formatPaisa(paidBackPaisa)} was paid back against this bill after
-            it was made. Cancelling it does not give that money back. Hand it
-            back to them yourself.
+            This includes {formatPaisa(paidBackPaisa)} paid later against this
+            bill&apos;s dues.
           </p>
         )}
       </Dialog>
