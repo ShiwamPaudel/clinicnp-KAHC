@@ -174,7 +174,7 @@ export async function listSupplierPurchaseChoices(supplierId: string, limit = 60
 export interface LedgerEntry {
   dateBs: string;
   dateAd: string;
-  kind: "purchase" | "purchase_return" | "payment" | "opening";
+  kind: "purchase" | "purchase_return" | "payment" | "opening" | "expense";
   description: string;
   /** +increases what we owe (purchase); -reduces (return, payment) */
   deltaPaisa: number;
@@ -190,6 +190,13 @@ export async function supplierLedger(supplierId: string): Promise<{
   balancePaisa: number;
 }> {
   const rows: Omit<LedgerEntry, "balancePaisa">[] = [];
+
+  // What was already owed when the books started here, and expense bills on
+  // credit (both entered under Accounts). First, so that on the same day a
+  // bill is listed before its payment.
+  for (const o of await openingMoves("supplier", supplierId)) {
+    rows.push({ dateAd: o.dateAd, dateBs: o.dateBs, kind: o.expense ? "expense" : "opening", description: o.description, deltaPaisa: o.deltaPaisa });
+  }
 
   const purchases = await db().execute({
     sql: `SELECT date_ad, date_bs, total_paisa, supplier_invoice_no
@@ -247,11 +254,6 @@ export async function supplierLedger(supplierId: string): Promise<{
         .join(" · "),
       deltaPaisa: -Number(p.amount_paisa),
     });
-  }
-
-  // What was already owed when the books started here (Accounts → Opening).
-  for (const o of await openingMoves("supplier", supplierId)) {
-    rows.push({ dateAd: o.dateAd, dateBs: o.dateBs, kind: "opening", description: o.description, deltaPaisa: o.deltaPaisa });
   }
 
   rows.sort((a, b) => (a.dateAd < b.dateAd ? -1 : a.dateAd > b.dateAd ? 1 : 0));

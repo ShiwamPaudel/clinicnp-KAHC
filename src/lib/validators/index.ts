@@ -498,7 +498,8 @@ const voucherLineSchema = z.object({
 export const voucherSchema = z.object({
   type: z.enum(["payment", "receipt", "contra", "journal", "opening"]),
   dateBs: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
-  narration: z.string().max(300),
+  // 300 typed, and room for the supplier and bill number in front (an expense)
+  narration: z.string().max(600),
   lines: z.array(voucherLineSchema).min(1).max(60),
 });
 

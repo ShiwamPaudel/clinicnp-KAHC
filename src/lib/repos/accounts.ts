@@ -15,6 +15,7 @@ import {
   voucherNoLabel,
   VoucherProblem,
   isAccountGroup,
+  isCreditBill,
   ACCOUNT_GROUPS,
   type AccountFacts,
   type AccountKind,
@@ -432,6 +433,23 @@ export async function createVoucher(input: VoucherInput): Promise<{ id: string; 
       args: [counter],
     });
     const no = Number(seq.rows[0]!.next_value) - 1;
+    if (isCreditBill(input.type, lines)) {
+      // the same bill entered twice would be owed twice (bill numbers start again each year)
+      const owed = lines.find((l) => l.partyType === "supplier")!;
+      const dup = await tx.execute({
+        sql: `SELECT v.voucher_type, v.voucher_no
+                FROM voucher_lines vl JOIN vouchers v ON v.id = vl.voucher_id
+               WHERE vl.party_type = 'supplier' AND vl.party_id = ? AND vl.credit_paisa > 0
+                 AND lower(trim(vl.ref_no)) = lower(?) AND v.status = 'posted' AND v.fiscal_year_id = ? LIMIT 1`,
+        args: [owed.partyId, (owed.refNo ?? "").trim(), fy.id],
+      });
+      const d = dup.rows[0];
+      if (d) {
+        throw new VoucherProblem(
+          `That supplier's bill ${(owed.refNo ?? "").trim()} is already entered, as ${voucherNoLabel(d.voucher_type as VoucherType, fy.label, Number(d.voucher_no))}.`,
+        );
+      }
+    }
     await tx.execute({
       sql: `INSERT INTO vouchers (id, voucher_type, voucher_no, fiscal_year_id, date_ad, date_bs, narration, total_paisa, status, user_id, created_at, purchase_id)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'posted', ?, ?, ?)`,

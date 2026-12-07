@@ -36,6 +36,7 @@ on the day it is cancelled and keeps the original on its own day.
 | Test sent out (Result entry, 0027) | Outside laboratory charges — on the day the laboratory's price became known; an undo reversed on its day | the laboratory |
 | Supplier / lab payment | the supplier / laboratory | Cash, QR, or the bank chosen ("Bank (account not chosen)" when none) |
 | Transfer charge on a supplier / lab payment (0030) | Bank and wallet charges | the same money account as the payment — never the supplier or laboratory |
+| Expense bill on credit (D-255): an Expense entry with Paid from = On credit | the expense or asset head, on the bill date | the supplier; cash and bank move only when it is paid on the supplier's page |
 | Delivery for a purchase (0030) | a payment voucher naming the purchase: Miscellaneous expenses (plus Bank and wallet charges for a transfer charge) | Cash, QR or the bank |
 | Pre-booking advance (0031) | Cash or QR; refunded the other way | Advances from patients — used by the bill through a dues payment of method `advance`; see Prebooking.md |
 | Stock out | the reason's expense (written off / clinic use / free samples / count difference) | Medicine stock. A return to the supplier posts once, as its purchase return |
@@ -78,7 +79,8 @@ what the other laboratory charges is the Outside laboratory charges expense.
 | Other party (landlord, insurer, company client, staff, lender) | Other parties (receivable or payable, by the party's side) | Vouchers |
 
 Vouchers may not name patients, suppliers or laboratories (only openings may
-name suppliers and laboratories), so those balances keep one home each.
+name suppliers and laboratories, and an expense bill on credit its supplier),
+so those balances keep one home each.
 Opening balances for suppliers and laboratories also show on their own pages
 (`repos/party-openings.ts`).
 

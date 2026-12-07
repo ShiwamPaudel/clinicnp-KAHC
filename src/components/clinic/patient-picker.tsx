@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Search, UserPlus, X } from "lucide-react";
 import { Input, Field } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { AddressInput } from "@/components/clinic/address-input";
 import { formatPatientNo } from "@/lib/patient-no";
 import { AGE_UNIT_OPTIONS, type AgeUnit } from "@/lib/age";
 import { strings } from "@/lib/strings";
@@ -149,22 +150,7 @@ export function PatientPicker({
           />
         </Field>
 
-        <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-3">
-          <Field label="Gender">
-            <Select
-              value={draft.sex}
-              onChange={(e) =>
-                onDraftChange({
-                  ...draft,
-                  sex: e.target.value as "f" | "m" | "o",
-                })
-              }
-            >
-              <option value="f">Female</option>
-              <option value="m">Male</option>
-              <option value="o">Other</option>
-            </Select>
-          </Field>
+        <div className="grid grid-cols-[1fr_1.2fr_1fr] gap-3">
           <Field label="Age">
             <Input
               numeric
@@ -193,6 +179,21 @@ export function PatientPicker({
               ))}
             </Select>
           </Field>
+          <Field label="Gender">
+            <Select
+              value={draft.sex}
+              onChange={(e) =>
+                onDraftChange({
+                  ...draft,
+                  sex: e.target.value as "f" | "m" | "o",
+                })
+              }
+            >
+              <option value="f">Female</option>
+              <option value="m">Male</option>
+              <option value="o">Other</option>
+            </Select>
+          </Field>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
@@ -204,11 +205,9 @@ export function PatientPicker({
             />
           </Field>
           <Field label={strings.address}>
-            <Input
+            <AddressInput
               value={draft.address}
-              onChange={(e) =>
-                onDraftChange({ ...draft, address: e.target.value })
-              }
+              onChange={(address) => onDraftChange({ ...draft, address })}
             />
           </Field>
         </div>

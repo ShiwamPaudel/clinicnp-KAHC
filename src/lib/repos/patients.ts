@@ -217,6 +217,19 @@ export async function recentPatients(limit = 50): Promise<Patient[]> {
   return res.rows.map(mapPatient);
 }
 
+/** Every different address on a patient, most used first (capitals aside). */
+export async function savedAddresses(limit = 1000): Promise<string[]> {
+  const res = await db().execute({
+    sql: `SELECT TRIM(address) AS a FROM patients
+           WHERE merged_into_id IS NULL AND active = 1 AND TRIM(address) <> ''
+           GROUP BY LOWER(TRIM(address))
+           ORDER BY COUNT(*) DESC, LOWER(TRIM(address))
+           LIMIT ?`,
+    args: [limit],
+  });
+  return res.rows.map((r) => r.a as string);
+}
+
 export async function countPatients(): Promise<number> {
   const res = await db().execute(
     "SELECT COUNT(*) AS n FROM patients WHERE merged_into_id IS NULL",

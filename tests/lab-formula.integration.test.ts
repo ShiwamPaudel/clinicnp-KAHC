@@ -71,6 +71,35 @@ beforeAll(async () => {
   blood = await saveSampleType({ name: "Blood", colorHex: "#7c3aed", sortOrder: 0, active: true });
 });
 
+describe("answers that print bold (0042)", () => {
+  const pick = { unit: "", resultType: "select" as const, defaultRemarks: "", ...range };
+  it("save with the test and its values, keep to the list, and stay when a save does not send them", async () => {
+    const { saveTest, getTest } = await import("@/lib/repos/lab-catalog");
+    const stool = {
+      ...base, name: "Stool Microscopy", shortCode: "stool-m", sampleTypeId: blood, resultType: "multi" as const,
+      parameters: [
+        { ...pick, name: "RBC", selectOptions: ["Seen", "Not Seen", "Few Seen"], boldOptions: ["Few Seen", "Seen", "Gone"] },
+        { ...pick, name: "Yeast Cell", selectOptions: ["Not Seen", "Others"] },
+      ],
+    };
+    const { id } = await saveTest(stool);
+    const read = (await getTest(id))!;
+    expect(read.parameters.map((p) => [p.name, p.boldOptions])).toEqual([["RBC", ["Seen", "Few Seen"]], ["Yeast Cell", []]]);
+
+    // a page opened before this existed sends none: what is ticked stays
+    const again = { ...stool, id, parameters: read.parameters.map(({ boldOptions: _b, ...p }) => p) };
+    await saveTest(again);
+    expect((await getTest(id))!.parameters[0]!.boldOptions).toEqual(["Seen", "Few Seen"]);
+
+    // unticked is unticked
+    await saveTest({ ...again, parameters: read.parameters.map((p) => ({ ...p, boldOptions: [] })) });
+    expect((await getTest(id))!.parameters[0]!.boldOptions).toEqual([]);
+
+    const one = await saveTest({ ...base, name: "Urine Sugar", shortCode: "u-sugar", sampleTypeId: blood, resultType: "select", selectOptions: ["Nil", "+", "++"], boldOptions: ["+", "++"] });
+    expect((await getTest(one.id))!.boldOptions).toEqual(["+", "++"]);
+  });
+});
+
 describe("a calculated test", () => {
   it("saves its formula, decimals and default, and reads them back", async () => {
     const { saveTest, getTest } = await import("@/lib/repos/lab-catalog");

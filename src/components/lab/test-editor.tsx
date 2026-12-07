@@ -14,7 +14,8 @@ import { paisaToRupees, toPaisa } from "@/lib/money";
 import { strings } from "@/lib/strings";
 import { cn } from "@/lib/cn";
 import { RangeEditor, rangeToDraft, draftToRange, rangeSummary, EMPTY_RANGE, type RangeDraft } from "@/components/lab/range-editor";
-import { formulaProblem } from "@/lib/lab-formula";
+import { formulaProblem, isOtherOption } from "@/lib/lab-formula";
+import { keptBold, pickChoices } from "@/lib/lab-bold";
 import type { LabTest, LabResultType, LabParamType } from "@/lib/repos/lab-catalog";
 
 interface Option {
@@ -35,6 +36,7 @@ interface ParamDraft {
   formula: string;
   decimals: string;
   defaultValue: string;
+  boldOptions: string[];
 }
 
 interface TestDraft {
@@ -60,6 +62,7 @@ interface TestDraft {
   formula: string;
   decimals: string;
   defaultValue: string;
+  boldOptions: string[];
 }
 
 const TYPE_LABEL: Record<LabResultType, string> = {
@@ -87,6 +90,7 @@ const blankParam = (): ParamDraft => ({
   formula: "",
   decimals: "",
   defaultValue: "",
+  boldOptions: [],
 });
 
 function toDraft(t: LabTest | null): TestDraft {
@@ -113,6 +117,7 @@ function toDraft(t: LabTest | null): TestDraft {
       formula: "",
       decimals: "",
       defaultValue: "",
+      boldOptions: [],
     };
   }
   return {
@@ -147,10 +152,12 @@ function toDraft(t: LabTest | null): TestDraft {
       formula: p.formula,
       decimals: p.decimals == null ? "" : String(p.decimals),
       defaultValue: p.defaultValue,
+      boldOptions: p.boldOptions,
     })),
     formula: t.formula,
     decimals: t.decimals == null ? "" : String(t.decimals),
     defaultValue: t.defaultValue,
+    boldOptions: t.boldOptions,
   };
 }
 
@@ -165,7 +172,7 @@ function decimalsOf(text: string, label: string): number | null {
 /**
  * Formula, decimals and the result the box starts with (0035). A formula is
  * offered only for a number; the default is picked from the choices when there
- * are choices.
+ * are choices, and so are the ones that print bold (0042).
  */
 function CalcFields({
   type,
@@ -173,6 +180,7 @@ function CalcFields({
   formula,
   decimals,
   defaultValue,
+  boldOptions,
   onChange,
 }: {
   type: LabParamType;
@@ -180,10 +188,12 @@ function CalcFields({
   formula: string;
   decimals: string;
   defaultValue: string;
-  onChange: (patch: { formula?: string; decimals?: string; defaultValue?: string }) => void;
+  boldOptions: string[];
+  onChange: (patch: { formula?: string; decimals?: string; defaultValue?: string; boldOptions?: string[] }) => void;
 }) {
   const problem = type === "numeric" ? formulaProblem(formula) : null;
-  const choices = type === "pos_neg" ? ["Positive", "Negative"] : type === "select" ? options : null;
+  const choices = pickChoices(type, options);
+  const bold = keptBold(type, options, boldOptions);
   return (
     <div className="grid gap-4 sm:grid-cols-6">
       {type === "numeric" && (
@@ -222,6 +232,34 @@ function CalcFields({
           )}
         </Field>
       </div>
+      {choices && choices.length > 0 && (
+        <fieldset className="sm:col-span-6">
+          <legend className="mb-1 text-[13px] font-medium text-sage-700">Bold on the report</legend>
+          <div className="flex flex-wrap gap-1.5">
+            {choices.map((o) => {
+              const on = bold.includes(o);
+              return (
+                <label
+                  key={o}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-2 rounded-[8px] border px-2.5 py-1.5 text-[13px]",
+                    on ? "border-sage-700 bg-sage-75 font-bold text-sage-950" : "border-line bg-cream-50 text-sage-700 hover:bg-cream-200",
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4"
+                    checked={on}
+                    onChange={() => onChange({ boldOptions: on ? bold.filter((x) => x !== o) : [...bold, o] })}
+                  />
+                  {o}
+                  {isOtherOption(o) && <span className="font-normal text-sage-500">(anything typed)</span>}
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
     </div>
   );
 }
@@ -378,6 +416,7 @@ export function TestEditor({
         formula: form.resultType === "numeric" ? form.formula.trim() : "",
         decimals: form.resultType === "numeric" ? decimalsOf(form.decimals, "Formula") : null,
         defaultValue: form.resultType === "multi" || form.resultType === "none" ? "" : form.defaultValue.trim(),
+        boldOptions: keptBold(form.resultType, form.options, form.boldOptions),
         parameters:
           form.resultType === "multi"
             ? form.parameters.map((p) => ({
@@ -391,6 +430,7 @@ export function TestEditor({
                 formula: p.resultType === "numeric" ? p.formula.trim() : "",
                 decimals: p.resultType === "numeric" ? decimalsOf(p.decimals, p.name || "A value") : null,
                 defaultValue: p.defaultValue.trim(),
+                boldOptions: keptBold(p.resultType, p.options, p.boldOptions),
               }))
             : [],
       };
@@ -522,6 +562,7 @@ export function TestEditor({
               formula={form.formula}
               decimals={form.decimals}
               defaultValue={form.defaultValue}
+              boldOptions={form.boldOptions}
               onChange={(patch) => set(patch)}
             />
           )}
@@ -577,10 +618,13 @@ export function TestEditor({
                       className="flex items-center gap-1.5 text-[13px] text-sage-700 hover:text-sage-900"
                     >
                       {p.open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                      Reference range, formula, default
+                      {pickChoices(p.resultType, p.options) ? "Reference range, default, bold on the report" : "Reference range, formula, default"}
                       <span className="text-sage-500">{rangeSummary(p.range) ? `· ${rangeSummary(p.range)}` : "· not set"}</span>
                       {p.resultType === "numeric" && p.formula.trim() && <span className="font-mono text-sage-500">· = {p.formula.trim()}</span>}
                       {p.defaultValue.trim() && <span className="text-sage-500">· Default {p.defaultValue.trim()}</span>}
+                      {keptBold(p.resultType, p.options, p.boldOptions).length > 0 && (
+                        <span className="text-sage-500">· Bold {keptBold(p.resultType, p.options, p.boldOptions).join(", ")}</span>
+                      )}
                     </button>
                     {p.open && (
                       <div className="mt-3 flex flex-col gap-4 pb-1">
@@ -591,6 +635,7 @@ export function TestEditor({
                           formula={p.formula}
                           decimals={p.decimals}
                           defaultValue={p.defaultValue}
+                          boldOptions={p.boldOptions}
                           onChange={(patch) => setP(p.key, patch)}
                         />
                       </div>

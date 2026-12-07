@@ -84,6 +84,9 @@ product's name appears nowhere in ClinicNP (owner's instruction).
 - Result entry fills a calculated box as its inputs are typed, marked
   "Calculated"; typing over it keeps the typed value, emptying it hands it back
   to the formula. What is on screen is what is saved.
+- **Bold on the report** (0042, D-253): each pick list's answers that print bold
+  (`bold_options`, `lib/lab-bold.ts`); ticking Others covers anything typed.
+  Read when the report is drawn, so old reports follow.
 - **Default result**: in the box when entry starts (never saved before).
 - A worked-out value has no zeros at the end of its decimals (D-247): 0.80
   prints 0.8, 3.00 prints 3; 0.08 stays. Values saved before as "0.80" show
@@ -144,9 +147,9 @@ paged preview and for the patient's `/r/` page.
   sizes are unchanged. The header row's underline is 25% ink.
 - **Header (D-207, D-213, D-242):** left Name, Age / Gender, Referred by,
   Cust. No. (was Patient No.), Address; right Lab ID No., Invoice No.,
-  Sample Collected on, Results Entered On (was Sample Received on;
+  Sample Collected On, Results Entered On (was Sample Received on;
   `lab_orders.received_at`, 0032, the first save in Result entry with a
-  value), Report Released on (latest approval). Dates print as
+  value), Report Released On (latest approval). Dates print as
   `08-08-2083 / 4:00 PM`, Nepal time.
 - The department's name is centred on its band; a test's method prints on one
   line at 11 px (the box is 12.5 px) (D-242). Every row of a department uses

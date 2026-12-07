@@ -313,6 +313,8 @@ const calcSchema = {
   formula: z.string().max(300).default(""),
   decimals: z.number().int().min(0, "Decimals: 0 to 6").max(6, "Decimals: 0 to 6").nullable().default(null),
   defaultValue: z.string().max(120).default(""),
+  // 0042: answers that print bold; none sent keeps what is saved
+  boldOptions: z.array(z.string().max(80)).max(40).optional(),
 };
 const paramSchema = z.object({
   id: z.string().optional(),

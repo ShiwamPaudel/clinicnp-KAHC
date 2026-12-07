@@ -72,6 +72,8 @@ export default async function SupplierDetailPage({
                           <Badge tone="ok">Payment</Badge>
                         ) : e.kind === "opening" ? (
                           <Badge tone="neutral">Opening</Badge>
+                        ) : e.kind === "expense" ? (
+                          <Badge tone="neutral">Expense</Badge>
                         ) : (
                           <Badge tone="info">Return</Badge>
                         )}

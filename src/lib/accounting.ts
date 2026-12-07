@@ -119,7 +119,10 @@ export function isPartyType(v: unknown): v is PartyType {
   return typeof v === "string" && Object.prototype.hasOwnProperty.call(PARTY_TYPE_LABEL, v);
 }
 
-/** Party types a voucher may name. Openings may also name suppliers and laboratories. */
+/**
+ * Party types a voucher may name. Openings may also name suppliers and
+ * laboratories; an expense on credit names its supplier (`isCreditBill`).
+ */
 export function voucherPartyTypes(type: VoucherType): PartyType[] {
   return type === "opening" ? ["supplier", "lab_partner", "doctor", "party"] : ["doctor", "party"];
 }
@@ -178,6 +181,16 @@ export function isCashOrBank(a: Pick<AccountFacts, "grp">): boolean {
   return a.grp === "cash_bank";
 }
 
+/** An expense on credit: the supplier is owed the bill, no cash or bank moves. */
+export function isCreditBill(type: VoucherType, lines: Pick<VoucherLineInput, "partyType" | "creditPaisa">[]): boolean {
+  return type === "payment" && lines.some((l) => l.partyType === "supplier" && l.creditPaisa > 0);
+}
+
+/** Account heads an expense on credit may be for: expenses, and things bought to keep. */
+export function creditBillHead(a: Pick<AccountFacts, "kind" | "grp">): boolean {
+  return (a.kind === "expense" || a.kind === "asset") && !isCashOrBank(a);
+}
+
 /**
  * Check a voucher before it is saved. Throws VoucherProblem; returns the
  * total (the sum of either side) when it is sound.
@@ -198,6 +211,7 @@ export function checkVoucher(
   let dr = 0;
   let cr = 0;
   const allowedParties = voucherPartyTypes(type);
+  const credit = isCreditBill(type, used);
   for (const l of used) {
     if (!Number.isInteger(l.debitPaisa) || !Number.isInteger(l.creditPaisa) || l.debitPaisa < 0 || l.creditPaisa < 0) {
       throw new VoucherProblem("Amounts must be more than zero.");
@@ -212,7 +226,7 @@ export function checkVoucher(
       throw new VoucherProblem("Medicine stock and patients' dues change only through bills, purchases and the Dues screen.");
     }
     if (l.partyType || l.partyId) {
-      if (!l.partyType || !l.partyId || !allowedParties.includes(l.partyType)) {
+      if (!l.partyType || !l.partyId || !(allowedParties.includes(l.partyType) || (credit && l.partyType === "supplier"))) {
         throw new VoucherProblem(
           type === "opening"
             ? "Choose a supplier, laboratory, doctor or another person or company."
@@ -234,7 +248,13 @@ export function checkVoucher(
   }
 
   const accs = used.map((l) => ({ l, a: accountById(l.accountId)! }));
-  if (type === "payment") {
+  if (credit) {
+    const owed = used.filter((l) => l.creditPaisa > 0);
+    if (owed.length !== 1 || accs.some(({ l, a }) => l.debitPaisa > 0 && (l.partyType || !creditBillHead(a)))) {
+      throw new VoucherProblem("A bill on credit is owed to one supplier, for expenses only.");
+    }
+    if (!(owed[0]!.refNo ?? "").trim()) throw new VoucherProblem("Enter the supplier's bill number.");
+  } else if (type === "payment") {
     if (!accs.some(({ l, a }) => l.creditPaisa > 0 && isCashOrBank(a))) {
       throw new VoucherProblem("Choose the cash or bank account the money was paid from.");
     }

@@ -62,6 +62,23 @@ describe("checkVoucher", () => {
       checkVoucher("payment", [line("doctors", 500, 0, { partyType: "supplier", partyId: "s1" }), line("cash", 0, 500)], byId, party),
     ).toThrow(/own pages/);
   });
+  it("takes a bill on credit: owed to one supplier, with its number, and no cash moves", () => {
+    const accounts = (id: string) => (id === "suppliers" ? { ...ACCOUNTS.doctors!, id: "suppliers" } : ACCOUNTS[id]);
+    const owed = (cr: number, extra: Partial<VoucherLineInput> = {}) =>
+      line("suppliers", 0, cr, { partyType: "supplier", partyId: "s1", refNo: "937", ...extra });
+    const check = (type: "payment" | "journal" | "receipt", lines: VoucherLineInput[]) => checkVoucher(type, lines, accounts, () => "suppliers");
+    expect(check("payment", [line("rent", 500, 0), owed(500)])).toBe(500);
+    expect(() => check("payment", [line("rent", 500, 0), owed(500, { refNo: " " })])).toThrow(/bill number/);
+    expect(() => check("payment", [line("rent", 500, 0), owed(400)])).toThrow(/same amount/);
+    // not part cash, not two suppliers, not into cash, not income
+    expect(() => check("payment", [line("rent", 500, 0), owed(400), line("cash", 0, 100)])).toThrow(/one supplier/);
+    expect(() => check("payment", [line("rent", 500, 0), owed(400), owed(100, { partyId: "s2" })])).toThrow(/one supplier/);
+    expect(() => check("payment", [line("cash", 500, 0), owed(500)])).toThrow(/expenses only/);
+    expect(() => check("payment", [line("sales", 500, 0), owed(500)])).toThrow(/expenses only/);
+    // a payment to a supplier still belongs on the supplier's page, and no other entry may name one
+    expect(() => check("payment", [line("suppliers", 500, 0, { partyType: "supplier", partyId: "s1" }), line("cash", 0, 500)])).toThrow(/own pages/);
+    expect(() => check("journal", [line("rent", 500, 0), owed(500)])).toThrow(/own pages/);
+  });
   it("refuses a switched-off account, a line both ways, and a negative", () => {
     expect(() => checkVoucher("journal", [line("off", 500, 0), line("cash", 0, 500)], byId, party)).toThrow(/switched off/);
     expect(() => checkVoucher("journal", [line("rent", 500, 500), line("cash", 0, 500)], byId, party)).toThrow(/not both/);

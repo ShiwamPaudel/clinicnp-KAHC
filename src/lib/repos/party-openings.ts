@@ -1,6 +1,7 @@
 /**
- * party-openings.ts — what a supplier or outside laboratory was already owed
- * when the clinic started keeping its books here (opening vouchers, 0025).
+ * party-openings.ts — what a supplier or outside laboratory is owed through
+ * vouchers: what was already owed when the clinic started keeping its books
+ * here (opening vouchers, 0025), and a supplier's expense bills on credit.
  *
  * The supplier page, the laboratory statement and Payables read these too,
  * so a balance carried in from the old books shows everywhere the same way.
@@ -17,6 +18,8 @@ export interface OpeningMove {
   /** + more is owed to them, − less */
   deltaPaisa: number;
   description: string;
+  /** an expense bill on credit, not an opening */
+  expense: boolean;
 }
 
 /** Opening entries for one party between two dates (AD, inclusive). */
@@ -27,11 +30,11 @@ export async function openingMoves(
   toIso = "9999-12-31",
 ): Promise<OpeningMove[]> {
   const res = await db().execute({
-    sql: `SELECT v.date_ad, v.date_bs, vl.credit_paisa - vl.debit_paisa AS delta, vl.ref_no, 0 AS undo
+    sql: `SELECT v.date_ad, v.date_bs, vl.credit_paisa - vl.debit_paisa AS delta, vl.ref_no, 0 AS undo, v.voucher_type, v.narration
             FROM voucher_lines vl JOIN vouchers v ON v.id = vl.voucher_id
            WHERE vl.party_type = ? AND vl.party_id = ? AND v.date_ad BETWEEN ? AND ?
           UNION ALL
-          SELECT v.cancel_date_ad, v.cancel_date_bs, vl.debit_paisa - vl.credit_paisa, vl.ref_no, 1
+          SELECT v.cancel_date_ad, v.cancel_date_bs, vl.debit_paisa - vl.credit_paisa, vl.ref_no, 1, v.voucher_type, v.narration
             FROM voucher_lines vl JOIN vouchers v ON v.id = vl.voucher_id
            WHERE vl.party_type = ? AND vl.party_id = ? AND v.status = 'cancelled'
              AND v.cancel_date_ad BETWEEN ? AND ?
@@ -42,12 +45,16 @@ export async function openingMoves(
     .filter((r) => Number(r.delta) !== 0)
     .map((r) => {
       const ref = ((r.ref_no as string | null) ?? "").trim();
-      const base = ref ? `Opening balance · bill ${ref}` : "Opening balance";
+      const expense = (r.voucher_type as string) !== "opening";
+      const base = expense
+        ? ((r.narration as string | null) ?? "").trim() || `Bill ${ref}`
+        : ref ? `Opening balance · bill ${ref}` : "Opening balance";
       return {
         dateAd: r.date_ad as string,
         dateBs: r.date_bs as string,
         deltaPaisa: Number(r.delta),
         description: Number(r.undo) === 1 ? `${base} (cancelled)` : base,
+        expense,
       };
     });
 }

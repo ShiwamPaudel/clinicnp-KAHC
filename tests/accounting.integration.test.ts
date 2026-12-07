@@ -414,3 +414,68 @@ describe("the main bank (0039)", () => {
     expect((await balances()).bal("sys:qr")).toBe(20000);
   });
 });
+
+describe("an expense bill on credit", () => {
+  const entry = (over: Record<string, unknown> = {}) => ({
+    type: "payment" as const,
+    dateAd: TODAY_AD,
+    dateBs: TODAY_BS,
+    narration: "Bill 937 · Kits",
+    lines: [
+      { accountId: "", partyType: null, partyId: null, debitPaisa: 7000, creditPaisa: 0 },
+      { accountId: "sys:pay_suppliers", partyType: "supplier" as const, partyId: supplierId, debitPaisa: 0, creditPaisa: 7000, refNo: "937" },
+    ],
+    userId: "u1",
+    ...over,
+  });
+
+  it("is an expense and owed to the supplier at once; cash and bank move only when it is paid", async () => {
+    const { db } = await import("@/lib/db");
+    const { createVoucher, cancelVoucher } = await import("@/lib/repos/accounts");
+    const { recordSupplierPayment, supplierBalance, supplierLedger } = await import("@/lib/repos/suppliers");
+    const { bookChecks, profitAndLoss } = await import("@/lib/repos/ledger-reports");
+    const head = (await db().execute("SELECT id FROM accounts WHERE code = '5400'")).rows[0]!.id as string;
+    const bill = entry();
+    bill.lines[0]!.accountId = head;
+
+    const before = await balances();
+    const owedBefore = await supplierBalance(supplierId);
+    const labBefore = (await profitAndLoss(ALL.from, ALL.to)).netProfit.lab;
+    const made = await createVoucher(bill);
+
+    const saved = await balances();
+    expect(saved.bal(head) - before.bal(head)).toBe(7000);
+    expect((await profitAndLoss(ALL.from, ALL.to)).netProfit.lab - labBefore).toBe(-7000);
+    for (const money of ["sys:cash", "sys:qr", "sys:bank_unassigned", bankId]) expect(saved.bal(money)).toBe(before.bal(money));
+    expect(saved.bal("sys:stock")).toBe(before.bal("sys:stock"));
+    expect((await supplierBalance(supplierId)) - owedBefore).toBe(7000);
+    expect((await supplierLedger(supplierId)).entries.find((e) => e.kind === "expense")).toMatchObject({ description: "Bill 937 · Kits", deltaPaisa: 7000 });
+    expect((await supplierLedger(supplierId)).entries.filter((e) => e.kind === "opening")).toHaveLength(1);
+
+    // paid later from the supplier's page: the money goes now, and it is not an expense again
+    await recordSupplierPayment({ supplierId, dateAd: TODAY_AD, dateBs: TODAY_BS, amountPaisa: 7000, method: "cash", note: "Bill 937", userId: "u1" });
+    const paid = await balances();
+    expect(paid.bal("sys:cash") - saved.bal("sys:cash")).toBe(-7000);
+    expect(paid.bal(head)).toBe(saved.bal(head));
+    expect(await supplierBalance(supplierId)).toBe(owedBefore);
+    // the same day: the bill is listed before its payment
+    const kinds = (await supplierLedger(supplierId)).entries.map((e) => `${e.kind} ${e.deltaPaisa}`);
+    expect(kinds.indexOf("expense 7000")).toBeLessThan(kinds.indexOf("payment -7000"));
+    for (const key of ["balanced", "suppliers"]) {
+      const c = (await bookChecks()).find((x) => x.key === key);
+      if (c) expect([key, c.ok]).toEqual([key, true]);
+    }
+
+    // the same bill cannot be owed twice, and a refused one uses up no number
+    await expect(createVoucher({ ...bill, lines: [bill.lines[0]!, { ...bill.lines[1]!, refNo: " 937 " }] })).rejects.toThrow(/already entered, as PV-/);
+    // cancelled, it is undone everywhere and may be entered again
+    await cancelVoucher({ id: made.id, dateAd: TODAY_AD, dateBs: TODAY_BS, reason: "Wrong amount", userId: "u1" });
+    expect((await balances()).bal(head)).toBe(before.bal(head));
+    expect(await supplierBalance(supplierId)).toBe(owedBefore - 7000);
+    const again = await createVoucher(bill);
+    expect(Number(again.voucherNo.slice(-4))).toBe(Number(made.voucherNo.slice(-4)) + 1);
+    expect(await supplierBalance(supplierId)).toBe(owedBefore);
+    const supplierCheck = (await bookChecks()).find((x) => x.key === "suppliers")!;
+    expect(supplierCheck.booksPaisa).toBe(supplierCheck.screenPaisa);
+  });
+});

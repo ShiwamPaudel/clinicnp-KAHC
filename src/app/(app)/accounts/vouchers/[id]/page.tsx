@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { requirePermission, can } from "@/lib/session";
 import { getVoucher } from "@/lib/repos/accounts";
-import { VOUCHER_LABEL } from "@/lib/accounting";
+import { isCreditBill, VOUCHER_LABEL } from "@/lib/accounting";
 import { amountOrBlank, MIXED_SIDES, partyHref } from "@/lib/accounts-view";
 import { formatPaisa } from "@/lib/money";
 import { Statement } from "@/components/accounts/statement";
@@ -35,6 +35,7 @@ export default async function VoucherPage({ params }: { params: Promise<{ id: st
             Date <span className="font-medium tnum">{v.dateBs}</span>
           </span>
           {v.userName && <span>Entered by {v.userName}</span>}
+          {isCreditBill(v.type, v.lines) && <Badge tone="neutral">On credit</Badge>}
           {v.status === "cancelled" && <Badge tone="danger">Cancelled on {v.cancelDateBs}</Badge>}
         </div>
         {v.status === "cancelled" && (

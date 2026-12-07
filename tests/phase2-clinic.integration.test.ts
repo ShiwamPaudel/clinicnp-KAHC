@@ -504,3 +504,23 @@ describe("Phase 2 — what a file is allowed to be", () => {
     );
   });
 });
+
+describe("addresses already saved, for the Address box", () => {
+  it("gives each once whatever its capitals, most used first, and none from a patient switched off", async () => {
+    const { savedAddresses, setPatientActive } = await import("@/lib/repos/patients");
+    await register("Address One", "9841000091", { address: "Sample Tole" });
+    await register("Address Two", "9841000092", { address: " SAMPLE TOLE " });
+    await register("Address Three", "9841000093", { address: "" });
+    await register("Address Five", "9841000095", { address: "Used Once Tole" });
+    const gone = await register("Address Four", "9841000094", { address: "Wrong Tole" });
+    await setPatientActive(gone.id, false);
+
+    const all = await savedAddresses();
+    expect(all.filter((a) => a.toLowerCase() === "sample tole")).toHaveLength(1);
+    const at = (a: string) => all.findIndex((x) => x.toLowerCase() === a);
+    expect(at("sample tole")).toBeGreaterThanOrEqual(0);
+    expect(at("sample tole")).toBeLessThan(at("used once tole"));
+    expect(all).not.toContain("");
+    expect(all).not.toContain("Wrong Tole");
+  });
+});

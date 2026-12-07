@@ -12,6 +12,7 @@ import {
 } from "@/app/(app)/patients/actions";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
+import { AddressInput } from "@/components/clinic/address-input";
 import { AGE_UNIT_OPTIONS, type AgeUnit } from "@/lib/age";
 import { formatPatientNo } from "@/lib/patient-no";
 import type { Sex } from "@/lib/repos/patients";
@@ -190,20 +191,6 @@ export function PatientForm({
           </Field>
         </div>
 
-        <Field label="Gender" required htmlFor="sex">
-          <select
-            id="sex"
-            value={v.sex}
-            onChange={(e) => set("sex", e.target.value as Sex)}
-            className={inputClass}
-          >
-            <option value="">Choose…</option>
-            <option value="f">Female</option>
-            <option value="m">Male</option>
-            <option value="o">Other</option>
-          </select>
-        </Field>
-
         <Field
           label="Age"
           required={!usingDob}
@@ -232,6 +219,20 @@ export function PatientForm({
               ))}
             </select>
           </div>
+        </Field>
+
+        <Field label="Gender" required htmlFor="sex">
+          <select
+            id="sex"
+            value={v.sex}
+            onChange={(e) => set("sex", e.target.value as Sex)}
+            className={inputClass}
+          >
+            <option value="">Choose…</option>
+            <option value="f">Female</option>
+            <option value="m">Male</option>
+            <option value="o">Other</option>
+          </select>
         </Field>
 
         <Field label="Phone" required htmlFor="phone">
@@ -266,12 +267,11 @@ export function PatientForm({
             htmlFor="address"
             hint="District, municipality/ward and tole."
           >
-            <input
+            <AddressInput
               id="address"
               value={v.address}
-              onChange={(e) => set("address", e.target.value)}
+              onChange={(a) => set("address", a)}
               className={inputClass}
-              autoComplete="off"
             />
           </Field>
         </div>

@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import { flagSymbol, tidyNumberText } from "@/lib/lab-flags";
 import { shownCalculated } from "@/lib/lab-formula";
+import { printsBold } from "@/lib/lab-bold";
 import { LastPagePlacer } from "@/components/lab/report-last-page";
 import type { OrderResult, ResultValueView } from "@/lib/repos/lab-orders";
 
@@ -117,9 +118,9 @@ export function ReportSignatures({ d, className }: { d: ReportViewData; classNam
   );
 }
 
-function Line({ label, value, right }: { label: string; value: string; right?: boolean }) {
+function Line({ label, value }: { label: string; value: string }) {
   return (
-    <div style={{ textAlign: right ? "right" : "left" }}>
+    <div>
       <span style={{ color: MUTED }}>{label}: </span>
       <span style={{ fontWeight: 600 }}>{value || "-"}</span>
     </div>
@@ -174,11 +175,13 @@ function ValueRow({
   cols: string;
 }) {
   const flagged = v.flag !== "normal";
+  // an answer the lab ticked to print bold: "Seen", "++" (0042)
+  const bold = flagged || printsBold(v.valueText, r.fields, v.parameterId);
   return (
     <div style={{ display: "grid", gridTemplateColumns: cols, breakInside: "avoid" }}>
       <div style={{ padding: `1px 6px 1px calc(${indent * 4}mm + 6px)` }}>{label}</div>
       {/* weight, not colour, marks a low or high value: the report is often printed in black and white */}
-      <div style={{ padding: "1px 0", fontWeight: flagged ? 800 : 400 }}>
+      <div style={{ padding: "1px 0", fontWeight: bold ? 800 : 400 }}>
         {shownCalculated(tidyNumberText(v.valueText), r.fields, v.parameterId) || "-"}
         {flagged && <span style={{ marginLeft: 4, fontWeight: 800 }}>{flagSymbol(v.flag)}</span>}
       </div>
@@ -236,12 +239,13 @@ export function ReportBody({ d }: { d: ReportViewData }) {
           <Line label="Cust. No." value={d.patient.patientNo} />
           <Line label="Address" value={d.patient.address} />
         </div>
+        {/* the right half, its lines starting together at the middle of the page (owner, 2083-08-21) */}
         <div>
-          <Line label="Lab ID No." value={d.order.orderNo} right />
-          <Line label="Invoice No." value={d.order.invoiceLabel} right />
-          <Line label="Sample Collected on" value={d.order.collectedOn} right />
-          <Line label="Results Entered On" value={d.order.receivedOn} right />
-          <Line label="Report Released on" value={d.order.releasedOn} right />
+          <Line label="Lab ID No." value={d.order.orderNo} />
+          <Line label="Invoice No." value={d.order.invoiceLabel} />
+          <Line label="Sample Collected On" value={d.order.collectedOn} />
+          <Line label="Results Entered On" value={d.order.receivedOn} />
+          <Line label="Report Released On" value={d.order.releasedOn} />
         </div>
       </div>
 
