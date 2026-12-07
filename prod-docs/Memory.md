@@ -68,7 +68,7 @@
 - 2083-08-07 C-036: typecheck clean, **59 files / 624 tests** green.
 - 2083-08-08 C-037: typecheck clean, **60 files / 633 tests** green, `pnpm build` passes on a scratch DB.
 - 2083-08-09: **0032 applied to KAHC** (owner allowed it; 32 migrations). Deploy this code only with 0032 in place: saving results writes `lab_orders.received_at`.
-- 2083-08-21 C-057: typecheck clean, **76 files / 776 tests** green, build passes; D-252 to D-257. **0042 NOT on live yet** (waiting for the owner's yes): deploy this code only with it in place, or lab orders, reports and Lab → Tests saves fail. Next migration is 0043.
+- 2083-08-21 C-057: typecheck clean, **76 files / 776 tests** green, build passes; D-252 to D-257. **0042 applied to KAHC** (owner allowed it; 42 migrations; next is 0043) with the Stool bold ticks, and **6,746 unused items switched off, 39 medicines on** (C-058). **Deploy the code** for the rest to reach the clinic.
 - 2083-08-18 C-056: typecheck clean, **74 files / 757 tests** green; Cancel bill as if it never happened, sales returns removed (D-251). No migration. **Deploy the code** for it to reach the clinic.
 - 2083-08-18 C-055: data only: **main bank HIMALAYAN BANK LTD** (set on screen by admin), "Bank (account not chosen)" switched off (D-250; backup `.backups/kahc-before-main-bank-2026-12-04T05-18-53-787Z.json.gz`). Supersedes "Main bank not chosen" below.
 - 2083-08-18 C-054: typecheck clean, **74 files / 755 tests** green; **live's lab catalogue made NOA's** (D-249; backup `.backups/kahc-before-lab-catalogue-2026-12-04T03-56-38-953Z.json.gz`, after `kahc-after-lab-catalogue-2026-12-04T05-01-52-630Z.json.gz`). Live has 3 open lab orders from that morning, left as billed: **do not press "Update bills waiting for results"** unless the owner wants them rebuilt to the new package. No migration.
@@ -1496,3 +1496,15 @@ Waiting for the owner's yes: 0042; Stool ticks; unused items off (6,746: all
 Rehearsed, with the undo, by `.backups/live-steps-2083-08-21.mjs` (dry run
 unless `--yes`). Seen: existing stool reports say "+" or "++" for Undigested
 Food Particles, so ticking only Few Seen changes none of them.
+
+### C-058  ·  2083-08-21  ·  C-057's live steps
+
+At the owner's yes, after a fresh backup (restored, FK clean) and a dry run on
+live that matched what was shown: 0042; Stool RE ticks (RBC: Seen, Few Seen;
+Undigested Food Particles: Few Seen); unused items off (6,746: 5,727 Medicine,
+207 Consumable, 812 Other). Compared before and after, every table: only
+`_migrations` (+1), `items` (active, updated_at), two `lab_test_parameters`
+and two audit lines; the 39 items left on are the 39 with stock.
+Backups `.backups/kahc-before-live-steps-2026-12-07T14-31-10-916Z.json.gz`,
+`kahc-after-live-steps-2026-12-07T14-31-50-278Z.json.gz`. **Undo the items:**
+`node .backups/live-steps-2083-08-21.mjs live --undo .backups/items-turned-off-live-2026-12-07T14-31-42-336Z.json --yes`.
