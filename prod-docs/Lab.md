@@ -91,6 +91,14 @@ product's name appears nowhere in ClinicNP (owner's instruction).
 - A worked-out value has no zeros at the end of its decimals (D-247): 0.80
   prints 0.8, 3.00 prints 3; 0.08 stays. Values saved before as "0.80" show
   "0.8" on the report and in Approval. A typed value is never touched.
+- **Always show the decimals** (0043, D-258): a tick under Formula / Decimals
+  on a number test or a number value (`fixed_decimals`). Ticked, zeros are
+  added up to the Decimals (empty = 2), worked out or typed: "2" is "2.0" with
+  Decimals 1, as soon as the box is left, when saved and printed
+  (`keptValue`, `padDecimals`). Never cuts ("2.25" stays) and leaves "<0.1"
+  and words alone. Values saved before the tick show their zeros in Result
+  entry, Approval and reprints (`shownCalculated`). Unticked is D-247 above.
+  A save that sends no tick keeps it.
 - A choice "Other" or "Others" opens a text box for any other answer.
 
 ## Notes (D-222)

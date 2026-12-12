@@ -197,6 +197,8 @@ export interface CalcSettings {
   decimals: number | null;
   /** already in the box when result entry starts; "" = empty */
   defaultValue: string;
+  /** 0043: zeros added up to the decimals, typed or worked out ("2" → "2.0") */
+  fixedDecimals: boolean;
 }
 
 export interface RangeFields {
@@ -276,6 +278,7 @@ function calcOf(r: Row): CalcSettings {
     formula: (r.formula as string) ?? "",
     decimals: r.decimals == null ? null : Number(r.decimals),
     defaultValue: (r.default_value as string) ?? "",
+    fixedDecimals: Number(r.fixed_decimals ?? 0) === 1,
   };
 }
 
@@ -533,6 +536,8 @@ export async function saveTest(input: TestInput): Promise<{ id: string; previous
     input.resultType === "multi" || input.resultType === "none" ? "" : (input.defaultValue ?? "").trim(),
     // none sent (a page opened before 0042) keeps what is ticked
     json(keptBold(input.resultType, input.selectOptions, input.boldOptions ?? existing?.boldOptions ?? [])),
+    // 0043, a number only; none sent (a page opened before it) keeps what is saved
+    input.resultType === "numeric" && (input.fixedDecimals ?? existing?.fixedDecimals ?? false) ? 1 : 0,
     now,
   ];
   if (existing) {
@@ -541,7 +546,7 @@ export async function saveTest(input: TestInput): Promise<{ id: string; previous
                description = ?, result_type = ?, unit = ?, select_options = ?, ref_text = ?, ref_low = ?,
                ref_high = ?, critical_low = ?, critical_high = ?, ref_overrides = ?, default_remarks = ?,
                tat_hours = ?, sort_order = ?, active = ?, formula = ?, decimals = ?, default_value = ?,
-               bold_options = ?, updated_at = ?
+               bold_options = ?, fixed_decimals = ?, updated_at = ?
              WHERE id = ?`,
       args: [...testArgs, id],
     });
@@ -550,8 +555,8 @@ export async function saveTest(input: TestInput): Promise<{ id: string; previous
       sql: `INSERT INTO lab_tests
               (name, short_code, department_id, sample_type_id, method, description, result_type, unit,
                select_options, ref_text, ref_low, ref_high, critical_low, critical_high, ref_overrides,
-               default_remarks, tat_hours, sort_order, active, formula, decimals, default_value, bold_options, updated_at, id, service_id, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+               default_remarks, tat_hours, sort_order, active, formula, decimals, default_value, bold_options, fixed_decimals, updated_at, id, service_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [...testArgs, id, serviceId, now],
     });
   }
@@ -582,13 +587,14 @@ export async function saveTest(input: TestInput): Promise<{ id: string; previous
       p.decimals ?? null,
       (p.defaultValue ?? "").trim(),
       json(keptBold(p.resultType, p.selectOptions, p.boldOptions ?? existing?.parameters.find((x) => x.id === p.id)?.boldOptions ?? [])),
+      p.resultType === "numeric" && (p.fixedDecimals ?? existing?.parameters.find((x) => x.id === p.id)?.fixedDecimals ?? false) ? 1 : 0,
       now,
     ];
     if (p.id && existing?.parameters.some((x) => x.id === p.id)) {
       stmts.push({
         sql: `UPDATE lab_test_parameters SET name = ?, unit = ?, result_type = ?, select_options = ?, ref_text = ?,
                  ref_low = ?, ref_high = ?, critical_low = ?, critical_high = ?, ref_overrides = ?,
-                 default_remarks = ?, sort_order = ?, formula = ?, decimals = ?, default_value = ?, bold_options = ?, updated_at = ?, active = 1
+                 default_remarks = ?, sort_order = ?, formula = ?, decimals = ?, default_value = ?, bold_options = ?, fixed_decimals = ?, updated_at = ?, active = 1
                WHERE id = ? AND test_id = ?`,
         args: [...args, p.id, id],
       });
@@ -596,8 +602,8 @@ export async function saveTest(input: TestInput): Promise<{ id: string; previous
       stmts.push({
         sql: `INSERT INTO lab_test_parameters
                 (name, unit, result_type, select_options, ref_text, ref_low, ref_high, critical_low,
-                 critical_high, ref_overrides, default_remarks, sort_order, formula, decimals, default_value, bold_options, updated_at, id, test_id, created_at, active)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+                 critical_high, ref_overrides, default_remarks, sort_order, formula, decimals, default_value, bold_options, fixed_decimals, updated_at, id, test_id, created_at, active)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
         args: [...args, ulid(), id, now],
       });
     }

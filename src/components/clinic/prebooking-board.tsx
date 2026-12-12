@@ -103,6 +103,7 @@ function openReceipt(id: string) {
 
 export function PrebookingBoard({
   dateBs,
+  dayLabel,
   canBook,
   canBill,
   showConsultations,
@@ -111,6 +112,8 @@ export function PrebookingBoard({
   services,
 }: {
   dateBs: string;
+  /** "today", or the day's date in words */
+  dayLabel: string;
   canBook: boolean;
   canBill: boolean;
   showConsultations: boolean;
@@ -124,6 +127,10 @@ export function PrebookingBoard({
   const [advanceFor, setAdvanceFor] = useState<Target | null>(null);
   const [closeFor, setCloseFor] = useState<Target | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+
+  // the patients still coming or already billed; cancelled and did-not-come are left out
+  const closed = tests.filter((t) => t.status === "cancelled" || t.status === "missed").length;
+  const bookedCount = tests.length - closed;
 
   const newBooking = () => setBooking({ name: "", phone: "", patient: null, dateBs, timeHhmm: "08:00", note: "", serviceIds: [] });
 
@@ -155,6 +162,10 @@ export function PrebookingBoard({
             </Button>
           )}
         </div>
+        <p className="mb-3 text-[14px] text-sage-700">
+          Total patients booked for {dayLabel}: <span className="font-semibold text-sage-900 tnum">{bookedCount}</span>
+          {closed > 0 && <span className="text-sage-500"> · {closed} cancelled or did not come, not counted</span>}
+        </p>
         {tests.length === 0 ? (
           <EmptyState icon={FlaskConical} message="Nothing booked for this day." />
         ) : (
@@ -162,6 +173,7 @@ export function PrebookingBoard({
             <Table>
               <THead>
                 <TR>
+                  <TH numeric className="w-12">S.N.</TH>
                   <TH>Time</TH>
                   <TH>Patient</TH>
                   <TH>Booked</TH>
@@ -171,8 +183,9 @@ export function PrebookingBoard({
                 </TR>
               </THead>
               <tbody>
-                {tests.map((t) => (
+                {tests.map((t, i) => (
                   <TR key={t.id} className={t.status === "cancelled" || t.status === "missed" ? "text-sage-500" : undefined}>
+                    <TD numeric className="text-sage-600">{i + 1}</TD>
                     <TD className="whitespace-nowrap font-semibold tnum">{formatTime(t.timeHhmm)}</TD>
                     <TD>
                       <div className="font-medium text-sage-900">{t.name}</div>
@@ -255,6 +268,7 @@ export function PrebookingBoard({
               <Table>
                 <THead>
                   <TR>
+                    <TH numeric className="w-12">S.N.</TH>
                     <TH>Time</TH>
                     <TH>Patient</TH>
                     <TH>Doctor</TH>
@@ -264,11 +278,12 @@ export function PrebookingBoard({
                   </TR>
                 </THead>
                 <tbody>
-                  {consultations.map((c) => {
+                  {consultations.map((c, i) => {
                     const open = c.status === "booked" || c.status === "arrived";
                     const billed = c.billId != null;
                     return (
                       <TR key={c.appointmentId} className={open ? undefined : "text-sage-500"}>
+                        <TD numeric className="text-sage-600">{i + 1}</TD>
                         <TD className="whitespace-nowrap font-semibold tnum">{formatTime(c.timeHhmm)}</TD>
                         <TD>
                           <div className="font-medium text-sage-900">{c.name}</div>

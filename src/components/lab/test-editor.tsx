@@ -35,6 +35,7 @@ interface ParamDraft {
   open: boolean;
   formula: string;
   decimals: string;
+  fixedDecimals: boolean;
   defaultValue: string;
   boldOptions: string[];
 }
@@ -61,6 +62,7 @@ interface TestDraft {
   parameters: ParamDraft[];
   formula: string;
   decimals: string;
+  fixedDecimals: boolean;
   defaultValue: string;
   boldOptions: string[];
 }
@@ -89,6 +91,7 @@ const blankParam = (): ParamDraft => ({
   open: false,
   formula: "",
   decimals: "",
+  fixedDecimals: false,
   defaultValue: "",
   boldOptions: [],
 });
@@ -116,6 +119,7 @@ function toDraft(t: LabTest | null): TestDraft {
       parameters: [],
       formula: "",
       decimals: "",
+      fixedDecimals: false,
       defaultValue: "",
       boldOptions: [],
     };
@@ -151,11 +155,13 @@ function toDraft(t: LabTest | null): TestDraft {
       open: false,
       formula: p.formula,
       decimals: p.decimals == null ? "" : String(p.decimals),
+      fixedDecimals: p.fixedDecimals,
       defaultValue: p.defaultValue,
       boldOptions: p.boldOptions,
     })),
     formula: t.formula,
     decimals: t.decimals == null ? "" : String(t.decimals),
+    fixedDecimals: t.fixedDecimals,
     defaultValue: t.defaultValue,
     boldOptions: t.boldOptions,
   };
@@ -179,6 +185,7 @@ function CalcFields({
   options,
   formula,
   decimals,
+  fixedDecimals,
   defaultValue,
   boldOptions,
   onChange,
@@ -187,9 +194,10 @@ function CalcFields({
   options: string[];
   formula: string;
   decimals: string;
+  fixedDecimals: boolean;
   defaultValue: string;
   boldOptions: string[];
-  onChange: (patch: { formula?: string; decimals?: string; defaultValue?: string; boldOptions?: string[] }) => void;
+  onChange: (patch: { formula?: string; decimals?: string; fixedDecimals?: boolean; defaultValue?: string; boldOptions?: string[] }) => void;
 }) {
   const problem = type === "numeric" ? formulaProblem(formula) : null;
   const choices = pickChoices(type, options);
@@ -232,6 +240,15 @@ function CalcFields({
           )}
         </Field>
       </div>
+      {type === "numeric" && (
+        <div className="sm:col-span-6">
+          <Toggle
+            checked={fixedDecimals}
+            onChange={(v) => onChange({ fixedDecimals: v })}
+            label={`Always show the decimals (2 shows as ${(2).toFixed(/^[0-6]$/.test(decimals.trim()) ? Number(decimals.trim()) : 2)})`}
+          />
+        </div>
+      )}
       {choices && choices.length > 0 && (
         <fieldset className="sm:col-span-6">
           <legend className="mb-1 text-[13px] font-medium text-sage-700">Bold on the report</legend>
@@ -415,6 +432,7 @@ export function TestEditor({
         ...(form.resultType === "multi" || form.resultType === "none" ? draftToRange(EMPTY_RANGE) : draftToRange(form.range)),
         formula: form.resultType === "numeric" ? form.formula.trim() : "",
         decimals: form.resultType === "numeric" ? decimalsOf(form.decimals, "Formula") : null,
+        fixedDecimals: form.resultType === "numeric" && form.fixedDecimals,
         defaultValue: form.resultType === "multi" || form.resultType === "none" ? "" : form.defaultValue.trim(),
         boldOptions: keptBold(form.resultType, form.options, form.boldOptions),
         parameters:
@@ -429,6 +447,7 @@ export function TestEditor({
                 ...draftToRange(p.range),
                 formula: p.resultType === "numeric" ? p.formula.trim() : "",
                 decimals: p.resultType === "numeric" ? decimalsOf(p.decimals, p.name || "A value") : null,
+                fixedDecimals: p.resultType === "numeric" && p.fixedDecimals,
                 defaultValue: p.defaultValue.trim(),
                 boldOptions: keptBold(p.resultType, p.options, p.boldOptions),
               }))
@@ -561,6 +580,7 @@ export function TestEditor({
               options={form.options}
               formula={form.formula}
               decimals={form.decimals}
+              fixedDecimals={form.fixedDecimals}
               defaultValue={form.defaultValue}
               boldOptions={form.boldOptions}
               onChange={(patch) => set(patch)}
@@ -634,6 +654,7 @@ export function TestEditor({
                           options={p.options}
                           formula={p.formula}
                           decimals={p.decimals}
+                          fixedDecimals={p.fixedDecimals}
                           defaultValue={p.defaultValue}
                           boldOptions={p.boldOptions}
                           onChange={(patch) => setP(p.key, patch)}

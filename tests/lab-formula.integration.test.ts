@@ -190,6 +190,65 @@ describe("a calculated test", () => {
   });
 });
 
+describe("a test that always shows its decimals (0043, owner 2083-08-26)", () => {
+  it("saves the tick, keeps it when a save does not send it, and only on a number", async () => {
+    const { saveTest, getTest } = await import("@/lib/repos/lab-catalog");
+    ids.tg = (await saveTest({ ...base, name: "Triglyceride", shortCode: "tg", sampleTypeId: blood, resultType: "numeric", decimals: 1, fixedDecimals: true })).id;
+    ids.ua = (await saveTest({ ...base, name: "Uric Acid", shortCode: "ua", sampleTypeId: blood, resultType: "numeric", decimals: 1 })).id;
+    const tg = (await getTest(ids.tg!))!;
+    expect(tg.fixedDecimals).toBe(true);
+    expect((await getTest(ids.ua!))!.fixedDecimals).toBe(false);
+    // a page opened before this existed sends none: the tick stays
+    const { fixedDecimals: _f, ...old } = tg;
+    await saveTest({ ...old, id: tg.id });
+    expect((await getTest(ids.tg!))!.fixedDecimals).toBe(true);
+    // unticked is unticked
+    await saveTest({ ...tg, id: tg.id, fixedDecimals: false });
+    expect((await getTest(ids.tg!))!.fixedDecimals).toBe(false);
+    await saveTest({ ...tg, id: tg.id, fixedDecimals: true });
+    // words never get it
+    const w = await saveTest({ ...base, name: "Colour", shortCode: "col", sampleTypeId: blood, resultType: "text", fixedDecimals: true });
+    expect((await getTest(w.id))!.fixedDecimals).toBe(false);
+  });
+
+  it("a ticked test saves \"2\" as \"2.0\"; an unticked one with the same decimals as typed", async () => {
+    const { getTest } = await import("@/lib/repos/lab-catalog");
+    const svc = async (id: string) => (await getTest(id))!.serviceId;
+    const line = async (id: string) => ({ id: ulid(), serviceId: await svc(id), qty: 1, ratePaisa: 0, rateOverridden: false, discountPaisa: 0, doctorId: null, labPartnerId: null, followupApplied: false });
+    const { ingestBill } = await import("@/lib/repos/bills");
+    const billId = ulid();
+    await ingestBill({
+      id: billId, dateBs: TODAY_BS, dateAd: TODAY_AD, patientName: "", paymentMethod: "cash", tenderedPaisa: 0,
+      paidNowPaisa: undefined, paidNowMethod: "cash", billDiscountPaisa: 0, lines: [],
+      serviceLines: [await line(ids.tg!), await line(ids.ua!)],
+      patientId, labReportToken: undefined, userId: "u1", clientCreatedAt: new Date().toISOString(),
+    });
+    const { db } = await import("@/lib/db");
+    const orderId = (await db().execute({ sql: "SELECT id FROM lab_orders WHERE bill_id = ?", args: [billId] })).rows[0]!.id as string;
+    const { getOrder, saveResults, collectSample } = await import("@/lib/repos/lab-orders");
+    const TECH = { id: "u1", name: "Anita" };
+    let order = (await getOrder(orderId))!;
+    for (const s of order.samples) await collectSample(s.id, TECH);
+    const tg = order.results.find((r) => r.testName === "Triglyceride")!;
+    const ua = order.results.find((r) => r.testName === "Uric Acid")!;
+    expect(tg.fields[0]).toMatchObject({ decimals: 1, fixedDecimals: true });
+    expect(ua.fields[0]).toMatchObject({ decimals: 1, fixedDecimals: false });
+    await saveResults(orderId, [
+      { resultId: tg.id, technicianRemarks: "", values: [{ parameterId: null, value: "2", remarks: "" }] },
+      { resultId: ua.id, technicianRemarks: "", values: [{ parameterId: null, value: "5", remarks: "" }] },
+    ], "draft", TECH);
+    order = (await getOrder(orderId))!;
+    const saved = (name: string) => order.results.find((r) => r.testName === name)!.values[0]!.valueText;
+    expect(saved("Triglyceride")).toBe("2.0");
+    expect(saved("Uric Acid")).toBe("5");
+    // more decimals than set: as typed; ".4" still gets its leading zero
+    await saveResults(orderId, [{ resultId: tg.id, technicianRemarks: "", values: [{ parameterId: null, value: "2.25", remarks: "" }] }], "draft", TECH);
+    expect((await getOrder(orderId))!.results.find((r) => r.id === tg.id)!.values[0]!.valueText).toBe("2.25");
+    await saveResults(orderId, [{ resultId: tg.id, technicianRemarks: "", values: [{ parameterId: null, value: ".4", remarks: "" }] }], "draft", TECH);
+    expect((await getOrder(orderId))!.results.find((r) => r.id === tg.id)!.values[0]!.valueText).toBe("0.4");
+  });
+});
+
 describe("a follow-up booking", () => {
   it("may have no tests; a test booking still needs one", async () => {
     const { createTestBooking, getPrebooking, updateTestBooking, nextFollowupFor } = await import("@/lib/repos/prebookings");

@@ -315,6 +315,8 @@ const calcSchema = {
   defaultValue: z.string().max(120).default(""),
   // 0042: answers that print bold; none sent keeps what is saved
   boldOptions: z.array(z.string().max(80)).max(40).optional(),
+  // 0043: "Always show the decimals"; none sent keeps what is saved
+  fixedDecimals: z.boolean().optional(),
 };
 const paramSchema = z.object({
   id: z.string().optional(),

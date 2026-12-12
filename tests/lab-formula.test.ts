@@ -6,6 +6,8 @@ import {
   formatCalculated,
   dropTrailingZeros,
   shownCalculated,
+  padDecimals,
+  keptValue,
   recalculate,
   isOtherOption,
   type CalcField,
@@ -140,5 +142,67 @@ describe("filling the calculated boxes of an order", () => {
       { id: "b", group: "b", code: "b", paramName: null, formula: "{a} + 1", decimals: 0 },
     ];
     expect(() => recalculate(ring, new Map([["a", "1"]]), new Set())).not.toThrow();
+  });
+});
+
+describe("a test that always shows its decimals (0043, owner 2083-08-26)", () => {
+  it("adds zeros up to the decimals and never cuts a typed value", () => {
+    expect(padDecimals("2", 1)).toBe("2.0");
+    expect(padDecimals("2.", 1)).toBe("2.0");
+    expect(padDecimals("150", 1)).toBe("150.0");
+    expect(padDecimals("2.5", 2)).toBe("2.50");
+    expect(padDecimals("2", null)).toBe("2.00");
+    expect(padDecimals("-3", 1)).toBe("-3.0");
+    expect(padDecimals(" 2 ", 1)).toBe("2.0");
+    // more decimals than set: left as typed
+    expect(padDecimals("2.25", 1)).toBe("2.25");
+    expect(padDecimals("2.0", 0)).toBe("2.0");
+    expect(padDecimals("2", 0)).toBe("2");
+    // not a plain number: left alone
+    expect(padDecimals("", 1)).toBe("");
+    expect(padDecimals("<0.1", 1)).toBe("<0.1");
+    expect(padDecimals("Nil", 1)).toBe("Nil");
+    expect(padDecimals("1e3", 1)).toBe("1e3");
+  });
+
+  it("works a value out with its zeros", () => {
+    expect(formatCalculated(2, 1, true)).toBe("2.0");
+    expect(formatCalculated(2.04, 1, true)).toBe("2.0");
+    expect(formatCalculated(0.8, 2, true)).toBe("0.80");
+    expect(formatCalculated(-0.04, 1, true)).toBe("0.0");
+    expect(formatCalculated(3, 0, true)).toBe("3");
+    // not ticked: as before (D-247)
+    expect(formatCalculated(2, 1)).toBe("2");
+    expect(formatCalculated(2, 1, false)).toBe("2");
+  });
+
+  it("keeps and shows a value with its zeros only on a ticked test", () => {
+    const ticked = { parameterId: null, formula: "", decimals: 1, fixedDecimals: true };
+    const calcTicked = { parameterId: null, formula: "{ldl} / {hdl}", decimals: 1, fixedDecimals: true };
+    const plain = { parameterId: null, formula: "", decimals: 1, fixedDecimals: false };
+    const calcPlain = { parameterId: null, formula: "{tg} / 5", decimals: 1 };
+    expect(keptValue("2", ticked)).toBe("2.0");
+    expect(keptValue("2", plain)).toBe("2");
+    expect(keptValue("2", undefined)).toBe("2");
+    expect(shownCalculated("2", [ticked], null)).toBe("2.0");
+    // a value saved before the tick ("2", trailing zeros dropped) prints "2.0"
+    expect(shownCalculated("2", [calcTicked], null)).toBe("2.0");
+    expect(shownCalculated("2.25", [ticked], null)).toBe("2.25");
+    // every other test as before: Uric Acid with 1 decimal typed "5" stays "5"; VLDL "30.0" saved before reads "30"
+    expect(shownCalculated("5", [plain], null)).toBe("5");
+    expect(shownCalculated("30.0", [calcPlain], null)).toBe("30");
+  });
+
+  it("fills a ticked calculated box with its zeros, and leaves the others as they were", () => {
+    const lipid: CalcField[] = [
+      { id: "ldl", group: "r1", code: "ldl", paramName: null, formula: "", decimals: null },
+      { id: "hdl", group: "r2", code: "hdl", paramName: null, formula: "", decimals: null },
+      { id: "tg", group: "r3", code: "tg", paramName: null, formula: "", decimals: 1, fixedDecimals: true },
+      { id: "ratio", group: "r4", code: "ldlhdl", paramName: null, formula: "{ldl} / {hdl}", decimals: 1, fixedDecimals: true },
+      { id: "vldl", group: "r5", code: "vldl", paramName: null, formula: "{tg} / 5", decimals: 1 },
+    ];
+    const out = recalculate(lipid, new Map([["ldl", "100"], ["hdl", "50"], ["tg", "150.0"]]), new Set());
+    expect(out.get("ratio")).toBe("2.0");
+    expect(out.get("vldl")).toBe("30");
   });
 });

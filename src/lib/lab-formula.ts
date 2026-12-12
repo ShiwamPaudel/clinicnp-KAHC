@@ -182,18 +182,58 @@ export const DEFAULT_DECIMALS = 2;
  * with no zeros left at the end of the decimals (owner, 2083-08-17: 0.80 is
  * 0.8, 3.00 is 3; 0.08 stays 0.08). The decimals are the most it shows.
  */
-export function formatCalculated(v: number, decimals: number | null): string {
-  const d = decimals == null ? DEFAULT_DECIMALS : Math.min(6, Math.max(0, Math.trunc(decimals)));
-  const s = dropTrailingZeros(v.toFixed(d));
-  return s === "-0" ? "0" : s;
+export function formatCalculated(v: number, decimals: number | null, fixed = false): string {
+  const d = decimalsOf(decimals);
+  const s = fixed ? v.toFixed(d) : dropTrailingZeros(v.toFixed(d));
+  // -0.04 rounded to 1 decimal is "-0.0"
+  return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s;
+}
+
+const decimalsOf = (decimals: number | null) =>
+  decimals == null ? DEFAULT_DECIMALS : Math.min(6, Math.max(0, Math.trunc(decimals)));
+
+/**
+ * A test ticked "Always show the decimals" (0043, owner 2083-08-26): zeros are
+ * added up to its decimals, so with 1, "2" is "2.0". Never cuts: "2.25" stays.
+ * Anything that is not a plain number ("<0.1", "Nil", "") comes back as it is.
+ */
+export function padDecimals(text: string, decimals: number | null): string {
+  const t = text.trim();
+  const m = /^([-+]?\d+)(?:\.(\d*))?$/.exec(t);
+  if (!m) return text;
+  const d = decimalsOf(decimals);
+  const have = m[2] ?? "";
+  if (have.length >= d) return t;
+  return `${m[1]}.${have.padEnd(d, "0")}`;
+}
+
+/** What a field needs for its values to be shown the right way. */
+export interface ShownField {
+  parameterId: string | null;
+  formula: string;
+  decimals?: number | null;
+  /** 0043: "Always show the decimals" */
+  fixedDecimals?: boolean;
 }
 
 /**
- * A saved value as shown: a worked-out one without trailing zeros (results
- * calculated before 2083-08-17 were saved as "0.80"); a typed one as typed.
+ * A value as typed or saved, the way it is kept: a test that always shows its
+ * decimals gets its zeros ("2" → "2.0"); any other value as it is. Used when a
+ * box is left, and again when the server saves it.
  */
-export function shownCalculated(text: string, fields: { parameterId: string | null; formula: string }[], parameterId: string | null): string {
+export function keptValue(text: string, field: ShownField | undefined): string {
+  return field?.fixedDecimals ? padDecimals(text, field.decimals ?? null) : text;
+}
+
+/**
+ * A saved value as shown: on a test that always shows its decimals, with its
+ * zeros (values saved before it was ticked read "2.0" too); otherwise a
+ * worked-out one without trailing zeros (results calculated before 2083-08-17
+ * were saved as "0.80"), and a typed one as typed.
+ */
+export function shownCalculated(text: string, fields: ShownField[], parameterId: string | null): string {
   const f = fields.find((x) => x.parameterId === parameterId);
+  if (f?.fixedDecimals) return padDecimals(text, f.decimals ?? null);
   return f && f.formula.trim() ? dropTrailingZeros(text) : text;
 }
 
@@ -216,6 +256,8 @@ export interface CalcField {
   paramName: string | null;
   formula: string;
   decimals: number | null;
+  /** 0043: "Always show the decimals"; absent = no */
+  fixedDecimals?: boolean;
 }
 
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -258,7 +300,7 @@ export function recalculate(fields: CalcField[], values: ReadonlyMap<string, str
         const t = (work.get(ref.id) ?? "").trim();
         return t !== "" && /^[-+]?(\d+\.?\d*|\.\d+)$/.test(t) ? Number(t) : null;
       });
-      const text = v == null ? "" : formatCalculated(v, f.decimals);
+      const text = v == null ? "" : formatCalculated(v, f.decimals, f.fixedDecimals === true);
       if ((work.get(f.id) ?? "") !== text) {
         work.set(f.id, text);
         changed.set(f.id, text);

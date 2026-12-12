@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/select";
 import { useToast } from "@/components/ui/toast";
 import { saveResultsAction } from "@/app/(app)/lab/actions";
 import { computeFlag, flagSymbol, numericValue, tidyNumberText, type ResultFlag } from "@/lib/lab-flags";
-import { recalculate, isOtherOption, type CalcField } from "@/lib/lab-formula";
+import { recalculate, isOtherOption, keptValue, type CalcField } from "@/lib/lab-formula";
 import { noteGroups } from "@/lib/lab-notes";
 import { RESULT_STATUS_LABEL, resultTone } from "@/lib/lab-format";
 import { strings } from "@/lib/strings";
@@ -46,7 +46,8 @@ const boxId = (resultId: string, key: string) => `${resultId}:${key}`;
 /**
  * A box never saved starts with the test's default result (0035): RA Factor
  * "Negative", urine Colour "Light Yellow". Once saved, what was saved stands,
- * even when it was left empty.
+ * even when it was left empty (with its zeros on a test that always shows its
+ * decimals, 0043: a "2" saved before it was ticked reads "2.0").
  */
 function initialDraft(results: OrderResult[]): Draft {
   const d: Draft = {};
@@ -54,7 +55,7 @@ function initialDraft(results: OrderResult[]): Draft {
     const values: Draft[string]["values"] = {};
     for (const f of r.fields) {
       const saved = r.values.find((v) => (v.parameterId ?? null) === f.parameterId);
-      values[keyOf(f.parameterId)] = { value: saved ? saved.valueText : f.defaultValue, remarks: saved?.remarks ?? f.defaultRemarks };
+      values[keyOf(f.parameterId)] = { value: saved ? keptValue(saved.valueText, f) : f.defaultValue, remarks: saved?.remarks ?? f.defaultRemarks };
     }
     d[r.id] = { remarks: r.technicianRemarks, values };
   }
@@ -71,6 +72,7 @@ function calcFieldsOf(results: OrderResult[]): CalcField[] {
       paramName: f.parameterId == null ? null : f.label,
       formula: f.formula,
       decimals: f.decimals,
+      fixedDecimals: f.fixedDecimals === true,
     })),
   );
 }
@@ -345,8 +347,9 @@ export function ResultEntry({
                                   disabled={locked || pending}
                                   inputMode={f.resultType === "numeric" ? "decimal" : undefined}
                                   onChange={(e) => setValue(r.id, key, { value: e.target.value })}
+                                  // "2" reads "2.0" on a test that always shows its decimals (0043) as soon as the box is left, as it will be saved
                                   onBlur={(e) => {
-                                    const tidy = tidyNumberText(e.target.value);
+                                    const tidy = keptValue(tidyNumberText(e.target.value), f);
                                     if (tidy !== e.target.value) setValue(r.id, key, { value: tidy });
                                   }}
                                   aria-label={label}

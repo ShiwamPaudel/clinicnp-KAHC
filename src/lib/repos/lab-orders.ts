@@ -22,6 +22,7 @@ import { displayAge } from "@/lib/age";
 import { adToIso } from "@/lib/bs";
 import { isReportToken, mintReportToken } from "@/lib/lab-token";
 import { formatDocNo } from "@/lib/invoice-number";
+import { keptValue } from "@/lib/lab-formula";
 import {
   computeFlag,
   isAbnormal,
@@ -964,6 +965,8 @@ export interface FieldSpec {
   defaultValue: string;
   /** 0042: the answers that print bold on the report */
   boldOptions?: string[];
+  /** 0043: zeros added up to the decimals ("2" → "2.0"), typed or worked out */
+  fixedDecimals?: boolean;
 }
 
 export interface OrderResult {
@@ -1073,7 +1076,7 @@ export async function getOrder(orderId: string): Promise<OrderDetail | null> {
     db().execute({
       sql: `SELECT r.*, ot.group_name, ot.sort_order, t.method, t.description, t.result_type, t.unit, t.select_options,
                    (SELECT gn.description FROM lab_test_groups gn WHERE gn.id = ot.group_id) AS group_note,
-                   t.short_code, t.formula, t.decimals, t.default_value, t.bold_options,
+                   t.short_code, t.formula, t.decimals, t.default_value, t.bold_options, t.fixed_decimals,
                    (SELECT g.name FROM bill_service_lines bsl
                       JOIN lab_test_groups g ON g.service_id = bsl.service_id AND g.kind = 'package'
                      WHERE bsl.id = ot.bill_service_line_id LIMIT 1) AS package_name,
@@ -1160,6 +1163,7 @@ export async function getOrder(orderId: string): Promise<OrderDetail | null> {
       decimals: src.decimals == null ? null : Number(src.decimals),
       defaultValue: (src.default_value as string | null) ?? "",
       boldOptions: parseStrList(src.bold_options),
+      fixedDecimals: type === "numeric" && Number(src.fixed_decimals ?? 0) === 1,
     };
   };
 
@@ -1314,7 +1318,7 @@ export async function saveResults(
     let critical = false;
     result.fields.forEach((field, i) => {
       const typed = e.values.find((v) => v.parameterId === field.parameterId);
-      const raw = tidyNumberText(typed?.value ?? "");
+      const raw = keptValue(tidyNumberText(typed?.value ?? ""), field);
       const num = field.resultType === "numeric" ? numericValue(raw) : null;
       const flag: ResultFlag = num == null ? "normal" : computeFlag(num, field);
       if (raw !== "") anyValue = true;

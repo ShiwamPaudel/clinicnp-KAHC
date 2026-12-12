@@ -68,6 +68,7 @@
 - 2083-08-07 C-036: typecheck clean, **59 files / 624 tests** green.
 - 2083-08-08 C-037: typecheck clean, **60 files / 633 tests** green, `pnpm build` passes on a scratch DB.
 - 2083-08-09: **0032 applied to KAHC** (owner allowed it; 32 migrations). Deploy this code only with 0032 in place: saving results writes `lab_orders.received_at`.
+- 2083-08-26 C-059: typecheck clean, **76 files / 782 tests** green, build passes (`/billing` 155 kB); D-258, D-259. **0043 NOT yet on KAHC** (rehearsed on a restored copy; waiting for the owner's yes). **Deploy only after 0043 is on live**: the build's db:check refuses otherwise.
 - 2083-08-21 C-057: typecheck clean, **76 files / 776 tests** green, build passes; D-252 to D-257. **0042 applied to KAHC** (owner allowed it; 42 migrations; next is 0043) with the Stool bold ticks, and **6,746 unused items switched off, 39 medicines on** (C-058). **Deploy the code** for the rest to reach the clinic.
 - 2083-08-18 C-056: typecheck clean, **74 files / 757 tests** green; Cancel bill as if it never happened, sales returns removed (D-251). No migration. **Deploy the code** for it to reach the clinic.
 - 2083-08-18 C-055: data only: **main bank HIMALAYAN BANK LTD** (set on screen by admin), "Bank (account not chosen)" switched off (D-250; backup `.backups/kahc-before-main-bank-2026-12-04T05-18-53-787Z.json.gz`). Supersedes "Main bank not chosen" below.
@@ -402,6 +403,8 @@
 | D-255 | **Expense bills on credit** (Accounts → Entries → Expense → Paid from "On credit (pay later)"): a payment voucher crediting the supplier (`isCreditBill`), expense / asset heads only, the supplier's bill number required; the same number from the same supplier in the same fiscal year refused while the first stands. Owed on the supplier's page ("Expense" badge, before a same-day payment), Payables and Who owes; cash and bank move only on payment. Rules §2.12 amended. A medicine purchase with the same bill number is not checked (one paper bill may hold both). No migration | Owner, 2083-08-21. |
 | D-256 | **Address suggestions; Address (optional) on New bill.** `AddressInput` + `lib/places.ts`: KAHC's own list (Sunsari and Morang, 179 places; spellings as staff have saved them: Itahari, Belbari, Kanepokhari, Halgada) plus every address on an active patient, most used first (`/api/patients/addresses`). KAHC's own on top of NOA's: that route answers only those who register or book patients (Rules §2.5); the list opens upward when there is no room below; a mouse resting where the list opens does not take the highlight (Enter then kept the half-typed text) | Owner, 2083-08-21. |
 | D-257 | **Name, Age, Gender** in that order wherever a patient is registered or edited | Owner, 2083-08-21. |
+| D-258 | **"Always show the decimals", ticked per test** (0043 `fixed_decimals` on `lab_tests` and `lab_test_parameters`, default 0; Lab → Tests, under Formula / Decimals, numbers only; label "(2 shows as 2.0)" follows the Decimals, empty = 2). Ticked: worked-out values keep their zeros (`formatCalculated(…, fixed)`), typed values get them on leaving the box and on save (`keptValue` → `padDecimals`; never cuts, "<0.1" and words left alone, ".4" still "0.4"), and values saved before show them in Result entry, Approval and reprints (`shownCalculated`). Unticked: D-247 as before. A save that sends no tick keeps it; words, pick lists and Positive / Negative never get it. No test ticked by us: staff tick their own (NOA ticked LDL/HDL Ratio, and Triglyceride at Decimals 1). Same change as the NOA install (its 0043), from the owner's patch (C-059) | Owner, 2083-08-26. |
+| D-259 | **Pre-Booking: S.N. on both lists; "Total patients booked for today: N"** under Tests and services booked (another day: its date in words). N counts Booked and Billed; Cancelled and Did not come are not counted and are named beside it ("· 1 cancelled or did not come, not counted"). No migration. From the owner's NOA patch (C-059) | Owner, 2083-08-26. |
 *(Add D-036+ as they happen. Assumptions use the `ASSUMPTION:` prefix.)*
 
 ---
@@ -1508,3 +1511,23 @@ and two audit lines; the 39 items left on are the 39 with stock.
 Backups `.backups/kahc-before-live-steps-2026-12-07T14-31-10-916Z.json.gz`,
 `kahc-after-live-steps-2026-12-07T14-31-50-278Z.json.gz`. **Undo the items:**
 `node .backups/live-steps-2083-08-21.mjs live --undo .backups/items-turned-off-live-2026-12-07T14-31-42-336Z.json --yes`.
+
+### C-059  ·  2083-08-26  ·  Always show the decimals; Pre-Booking S.N. and total
+
+Ported from the owner's NOA patch (`clinicnp-noa/.backups/kahc-changes-2083-08-26/noa-changes.patch`,
+only that file read): D-258, D-259. Prerequisite D-247 (`dropTrailingZeros`,
+`shownCalculated`) was here. Every file matched NOA's base except Result entry's
+value box (KAHC lacks NOA's `.trim()` comparison and ".4" comment): only the
+`keptValue` call fitted there, KAHC's comparison kept. 0043 is KAHC's next
+number too. NOA's "D-253" in the migration and a test changed to KAHC's D-247.
+**Verified:** typecheck; full suite 782 (+6 NOA tests); sweep only the known
+"http:" line; production build; then the built app on a restored copy of live,
+migrated: editor (tick on number tests only, label follows Decimals), LDL/HDL
+and Triglyceride ticked on the copy, Result entry ("2" → "2.0", "2.25", "<0.1",
+".4" → "0.4", ratio "2.0"; VLDL, PCV, TC/HDL unchanged), a "2" saved before the
+tick shows "2.0" in Result entry and Approval, an approved "127" reprints
+"127.0", Pre-Booking today / other day / cancelled-only. Copy deleted.
+**Live: read only so far** (backup `.backups/kahc-before-0043-2026-12-12T15-44-43-675Z.json.gz`,
+72 tables, 26,711 rows). On the restored copy 0043 changed only `_migrations`
+(+1), all 133 tests and 50 values at 0; a second run applied nothing.
+Waiting for the owner's yes to apply 0043 to live. No test ticked on live.

@@ -36,17 +36,19 @@ export default async function PrebookingPage({ searchParams }: { searchParams: P
   ]);
   const byAppointment = await prebookingsForAppointments(appointments.map((a) => a.id));
   const todayAd = adToIso(new Date());
+  const dayWords = formatBS(bsFromDbText(onBs), { form: "long", monthScript: "en" });
 
   return (
     <PageShell title="Pre-Booking">
       <div className="flex flex-col gap-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <DayStepper valueBs={onBs} basePath="/prebooking" />
-          <span className="text-[14px] text-sage-500">{formatBS(bsFromDbText(onBs), { form: "long", monthScript: "en" })}</span>
+          <span className="text-[14px] text-sage-500">{dayWords}</span>
         </div>
 
         <PrebookingBoard
           dateBs={onBs}
+          dayLabel={onBs === bsToDbText(today()) ? "today" : dayWords}
           canBook={can(user, "appointments.manage")}
           canBill={can(user, "counter.use")}
           showConsultations={modules.clinic}
