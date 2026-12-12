@@ -68,7 +68,7 @@
 - 2083-08-07 C-036: typecheck clean, **59 files / 624 tests** green.
 - 2083-08-08 C-037: typecheck clean, **60 files / 633 tests** green, `pnpm build` passes on a scratch DB.
 - 2083-08-09: **0032 applied to KAHC** (owner allowed it; 32 migrations). Deploy this code only with 0032 in place: saving results writes `lab_orders.received_at`.
-- 2083-08-26 C-059: typecheck clean, **76 files / 782 tests** green, build passes (`/billing` 155 kB); D-258, D-259. **0043 NOT yet on KAHC** (rehearsed on a restored copy; waiting for the owner's yes). **Deploy only after 0043 is on live**: the build's db:check refuses otherwise.
+- 2083-08-26 C-059: typecheck clean, **76 files / 782 tests** green, build passes (`/billing` 155 kB); D-258, D-259. **0043 applied to KAHC** (owner allowed it; 43 migrations; next is 0044; C-060). No test ticked on live. **Deploy the code** for it to reach the clinic.
 - 2083-08-21 C-057: typecheck clean, **76 files / 776 tests** green, build passes; D-252 to D-257. **0042 applied to KAHC** (owner allowed it; 42 migrations; next is 0043) with the Stool bold ticks, and **6,746 unused items switched off, 39 medicines on** (C-058). **Deploy the code** for the rest to reach the clinic.
 - 2083-08-18 C-056: typecheck clean, **74 files / 757 tests** green; Cancel bill as if it never happened, sales returns removed (D-251). No migration. **Deploy the code** for it to reach the clinic.
 - 2083-08-18 C-055: data only: **main bank HIMALAYAN BANK LTD** (set on screen by admin), "Bank (account not chosen)" switched off (D-250; backup `.backups/kahc-before-main-bank-2026-12-04T05-18-53-787Z.json.gz`). Supersedes "Main bank not chosen" below.
@@ -1531,3 +1531,13 @@ tick shows "2.0" in Result entry and Approval, an approved "127" reprints
 72 tables, 26,711 rows). On the restored copy 0043 changed only `_migrations`
 (+1), all 133 tests and 50 values at 0; a second run applied nothing.
 Waiting for the owner's yes to apply 0043 to live. No test ticked on live.
+
+### C-060  ·  2083-08-26  ·  0043 on live
+
+At the owner's yes: a fresh backup (`.backups/kahc-before-0043-apply-2026-12-12T15-59-57-781Z.json.gz`,
+72 tables, 26,711 rows, read back), then `pnpm db:migrate` on live: 0043 only,
+row counts matched. Compared with a backup taken after
+(`kahc-after-0043-2026-12-12T16-00-22-722Z.json.gz`): only `_migrations` (+1)
+and the new column on `lab_tests` (133) and `lab_test_parameters` (50), all 0,
+every other column unchanged. `db:check` on live: up to date (43). No test
+ticked: staff tick their own in Lab → Tests.
