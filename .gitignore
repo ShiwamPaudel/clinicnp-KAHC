@@ -36,3 +36,6 @@ KAHC - ClinicNP User Manual.pdf
 
 # the owner's sample report files (other labs' reports with patients' names): never committed
 /test_folder/
+
+# Internal docs (contain admin logins / prod details) - never push
+/prod-docs/
