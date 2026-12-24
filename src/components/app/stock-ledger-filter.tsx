@@ -13,7 +13,8 @@ import type { Item } from "@/lib/repos/items";
 /**
  * Medicines, From, To, Show: the stock ledger's choices, kept in the address.
  * Each medicine picked joins the list under the box, and the box empties for
- * the next one (owner, 2083-08-21: more than one at a time).
+ * the next one (owner, 2083-08-21: more than one at a time). Choosing none
+ * shows every medicine that is switched on (owner, 2083-09-09).
  */
 export function StockLedgerFilter({
   items,
@@ -49,7 +50,7 @@ export function StockLedgerFilter({
   return (
     <div className="mb-5 flex flex-wrap items-end gap-3 rounded-[10px] border border-line bg-cream-50 p-4">
       <div className="min-w-[260px] flex-1">
-        <Field label="Medicines" htmlFor="ledger-item">
+        <Field label="Medicines (optional)" htmlFor="ledger-item">
           <ItemPicker
             id="ledger-item"
             items={left}
@@ -57,7 +58,7 @@ export function StockLedgerFilter({
             onChange={(id) => {
               if (id && !full) setIds((list) => (list.includes(id) ? list : [...list, id]));
             }}
-            placeholder={ids.length ? "Add another medicine" : "Type a name, or pick from the list"}
+            placeholder={ids.length ? "Add another medicine" : "All medicines, or type a name to choose"}
           />
         </Field>
       </div>
@@ -71,7 +72,7 @@ export function StockLedgerFilter({
           <DatePickerBS id="ledger-to" value={to} onChange={setTo} typeMonthAs="end" />
         </Field>
       </div>
-      <Button onClick={show} disabled={ids.length === 0 || !from || !to || backwards}>
+      <Button onClick={show} disabled={!from || !to || backwards}>
         Show
       </Button>
       {ids.length > 0 && (

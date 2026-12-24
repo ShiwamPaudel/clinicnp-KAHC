@@ -254,3 +254,28 @@ export async function setPercentDiscountMethod(method: PercentDiscountMethod): P
     args: [method, new Date().toISOString()],
   });
 }
+
+// ============================================================
+// Whether Items lists the items that are switched off (0044)
+//
+// Its own card and save on Settings → Company, kept off the Company profile
+// for the same reason as the discount method above.
+// ============================================================
+
+/** True when Items lists switched-off items too. Off until someone ticks it. */
+export async function getShowInactiveItems(): Promise<boolean> {
+  try {
+    const res = await db().execute("SELECT show_inactive_items FROM company WHERE id = 1");
+    return Number(res.rows[0]?.show_inactive_items ?? 0) === 1;
+  } catch {
+    // 0044 not applied yet on this database: Items lists only what is switched on
+    return false;
+  }
+}
+
+export async function setShowInactiveItems(show: boolean): Promise<void> {
+  await db().execute({
+    sql: "UPDATE company SET show_inactive_items = ?, updated_at = ? WHERE id = 1",
+    args: [show ? 1 : 0, new Date().toISOString()],
+  });
+}

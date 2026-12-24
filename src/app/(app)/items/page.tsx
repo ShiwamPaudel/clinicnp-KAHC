@@ -3,6 +3,7 @@ import { Plus, Tag } from "lucide-react";
 import { requirePermission } from "@/lib/session";
 import { requireModulePage } from "@/lib/modules";
 import { listItems, isUnpriced } from "@/lib/repos/items";
+import { getShowInactiveItems } from "@/lib/repos/company";
 import { itemStockMap } from "@/lib/repos/batches";
 import { adToIso } from "@/lib/bs";
 import { PageShell } from "@/components/app/page-shell";
@@ -12,8 +13,9 @@ import { Button } from "@/components/ui/button";
 export default async function ItemsPage() {
   await requirePermission("items.manage");
   await requireModulePage("pharmacy");
+  // Switched-off items are listed only when Settings → Company says so (0044).
   const [items, stock] = await Promise.all([
-    listItems(true),
+    getShowInactiveItems().then((all) => listItems(all)),
     itemStockMap(adToIso(new Date())),
   ]);
 

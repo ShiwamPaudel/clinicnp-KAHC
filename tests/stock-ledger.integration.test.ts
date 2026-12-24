@@ -121,3 +121,84 @@ describe("the stock ledger", () => {
     expect(l.closingBase).toBe(shelf);
   });
 });
+
+describe("the statement (owner, 2083-09-09)", () => {
+  // 2083-08-10 = 2026-11-26, 2083-08-11 = 2026-11-27
+  let quietId = "";
+  beforeAll(async () => {
+    const { db } = await import("@/lib/db");
+    const { createItem } = await import("@/lib/repos/items");
+    const { applyStockMove } = await import("@/lib/repos/batches");
+    quietId = await createItem({
+      brandName: "Sample Cetirizine 10", genericName: "", category: "Medicine", manufacturer: "",
+      minStockBaseQty: 0, controlledFlag: false, preferredSupplierId: null, active: true, shape: "tablet",
+      units: [{ level: 0, name: "Tablet", factorToBase: 1, sellingRatePaisa: 100, isDefaultSelling: true }],
+    });
+    const batch = (await db().execute({ sql: "SELECT id FROM batches WHERE item_id = ? AND batch_no = 'OP-1'", args: [itemId] })).rows[0]!.id as string;
+    // two bills: one kept (4 tablets, Rs 8 after its own Rs 1 discount), one cancelled the next day (10 tablets, Rs 20)
+    for (const [id, no] of [["b-kept", 1], ["b-cancelled", 2]] as const) {
+      await db().execute({
+        sql: "INSERT INTO bills (id, invoice_no, date_ad, date_bs, client_created_at) VALUES (?, ?, '2026-11-26', '2083-08-10', 't')",
+        args: [id, no],
+      });
+    }
+    await db().execute("INSERT INTO bill_lines (id, bill_id, item_id, unit_level, qty, rate_paisa, discount_paisa, amount_paisa) VALUES ('l1','b-kept',?,0,4,225,100,800)".replace("?", `'${itemId}'`));
+    await db().execute("INSERT INTO bill_lines (id, bill_id, item_id, unit_level, qty, rate_paisa, discount_paisa, amount_paisa) VALUES ('l2','b-cancelled',?,0,10,200,0,2000)".replace("?", `'${itemId}'`));
+    const move = (delta: number, reason: string, refTable: string | null, refId: string | null) =>
+      applyStockMove({ batchId: batch, itemId, baseQtyDelta: delta, reason: reason as never, refTable, refId, userId: "u1" });
+    await move(-4, "sale", "bills", "b-kept");
+    await move(-10, "sale", "bills", "b-cancelled");
+    await move(10, "adjustment", "bill_cancel", "b-cancelled");
+    await move(2, "count_correction", null, null);
+    // date the four moves just made: the sales and the correction on the 26th, the cancel on the 27th
+    const latest = (await db().execute("SELECT id, ref_table FROM stock_moves ORDER BY rowid DESC LIMIT 4")).rows;
+    for (const m of latest) {
+      const at = m.ref_table === "bill_cancel" ? "2026-11-27T05:00:00.000Z" : "2026-11-26T05:00:00.000Z";
+      await db().execute({ sql: "UPDATE stock_moves SET at = ? WHERE id = ?", args: [at, m.id as string] });
+    }
+  });
+
+  it("puts each kind of move in its column and closes where the medicine's own ledger closes", async () => {
+    const { stockStatement, stockLedger } = await import("@/lib/repos/stock-ledger");
+    const { statementLine } = await import("@/lib/stock-statement");
+    for (const [from, to] of [["2026-11-21", "2026-11-27"], ["2026-11-26", "2026-11-26"], ["2026-11-01", "2026-12-31"], ["2026-11-27", "2026-11-27"]]) {
+      const m = (await stockStatement([itemId], from!, to!)).get(itemId)!;
+      const line = statementLine(m);
+      const ledger = await stockLedger(itemId, from!, to!);
+      expect(line.openingBase).toBe(ledger.openingBase);
+      expect(line.closingBase).toBe(ledger.closingBase);
+    }
+    const week = statementLine((await stockStatement([itemId], "2026-11-21", "2026-11-27")).get(itemId)!);
+    expect(week).toEqual({
+      openingBase: 100,
+      purchaseBase: 50,
+      salesReturnBase: 10, // the cancelled bill's tablets came back
+      totalBase: 160,
+      salesBase: 44, // 30 + 4 + 10
+      purchaseReturnBase: 0,
+      stockOutBase: 5,
+      adjustBase: 2,
+      closingBase: 113,
+    });
+  });
+
+  it("counts what was billed, less a bill cancelled in the dates", async () => {
+    const { stockStatement } = await import("@/lib/repos/stock-ledger");
+    // both bills sold on the 26th, one cancelled on the 27th
+    expect((await stockStatement([itemId], "2026-11-26", "2026-11-26")).get(itemId)!.salesValuePaisa).toBe(2800);
+    expect((await stockStatement([itemId], "2026-11-26", "2026-11-27")).get(itemId)!.salesValuePaisa).toBe(800);
+    expect((await stockStatement([itemId], "2026-11-27", "2026-11-27")).get(itemId)!.salesValuePaisa).toBe(-2000);
+  });
+
+  it("gives a medicine that never moved a line of zeros, and reads many at once", async () => {
+    const { stockStatement } = await import("@/lib/repos/stock-ledger");
+    const all = await stockStatement([itemId, quietId, "no-such-item"], "2026-11-21", "2026-11-27");
+    expect(all.size).toBe(3);
+    expect(all.get(quietId)).toEqual({
+      openingBase: 0, purchase: 0, saleReturn: 0, billCancel: 0, sale: 0,
+      purchaseReturn: 0, stockOut: 0, openingEntry: 0, correction: 0, salesValuePaisa: 0,
+    });
+    expect(all.get(itemId)!.sale).toBe(-44);
+    expect((await stockStatement([], "2026-11-21", "2026-11-27")).size).toBe(0);
+  });
+});

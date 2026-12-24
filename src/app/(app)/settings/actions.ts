@@ -9,6 +9,8 @@ import {
   type ModuleFlags,
   getPercentDiscountMethod,
   setPercentDiscountMethod,
+  getShowInactiveItems,
+  setShowInactiveItems,
 } from "@/lib/repos/company";
 import { isPercentDiscountMethod } from "@/lib/discount";
 import { recordAudit } from "@/lib/repos/audit";
@@ -100,6 +102,28 @@ export async function savePercentDiscountMethodAction(method: unknown): Promise<
     }
     revalidatePath("/settings/company");
     revalidatePath("/billing");
+    return OK;
+  } catch (err) {
+    return handle(err);
+  }
+}
+
+/**
+ * Whether Items lists the items that are switched off (0044, owner
+ * 2083-09-09). Its own save, apart from the Company form.
+ */
+export async function saveShowInactiveItemsAction(show: unknown): Promise<ActionResult> {
+  try {
+    const user = await assertPermission("settings.manage");
+    if (typeof show !== "boolean") return fail("Choose whether to show them.");
+    const before = await getShowInactiveItems();
+    if (before !== show) {
+      await setShowInactiveItems(show);
+      await recordAudit(user.id, "settings.show_inactive_items", { from: before, to: show });
+    }
+    revalidatePath("/settings/company");
+    revalidatePath("/items");
+    revalidatePath("/items/pricing");
     return OK;
   } catch (err) {
     return handle(err);

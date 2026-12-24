@@ -29,9 +29,12 @@ import { getModules } from "@/lib/modules";
 import { formatDocNo } from "@/lib/invoice-number";
 import { adToIso } from "@/lib/bs";
 import { can, getRequestUser } from "@/lib/session";
+import { loadStockStatement } from "@/lib/stock-statement-view";
+import { packQty, statementPack } from "@/lib/stock-statement";
+import { bsTextNumeric, stampNumeric } from "@/lib/print-format";
 
 /** Reports that only exist when the Pharmacy module is on. */
-const PHARMACY_REPORTS = new Set(["shelf-list"]);
+const PHARMACY_REPORTS = new Set(["shelf-list", "stock-ledger"]);
 
 /** Reports that only exist when the Clinic module is on. */
 const CLINIC_REPORTS = new Set([
@@ -359,6 +362,107 @@ export async function GET(
     for (const r of rows) {
       ws.addRow({ group: r.groupName, count: r.count, net: rupees(r.netPaisa) });
     }
+  } else if (report === "stock-ledger") {
+    // The Stock ledger as on its screen (owner, 2083-09-09): the statement,
+    // then each chosen medicine's movements on a sheet of their own.
+    const view = await loadStockStatement({
+      item: url.searchParams.getAll("item"),
+      from: url.searchParams.get("from"),
+      to: url.searchParams.get("to"),
+    });
+    ws.name = "Stock ledger";
+    ws.columns = [
+      { header: "Medicine", key: "name", width: 30 },
+      { header: "Pack", key: "pack", width: 18 },
+      { header: "Opening", key: "opening", width: 10 },
+      { header: "Purchase", key: "purchase", width: 10 },
+      { header: "Sales return", key: "salesReturn", width: 12 },
+      { header: "Total", key: "total", width: 10 },
+      { header: "Sales", key: "sales", width: 10 },
+      { header: "Purchase return", key: "purchaseReturn", width: 15 },
+      { header: "Stock out", key: "stockOut", width: 10 },
+      { header: "Adjust", key: "adjust", width: 10 },
+      { header: "Closing", key: "closing", width: 10 },
+      { header: "Rate", key: "rate", width: 12 },
+      { header: "Stock value", key: "stockValue", width: 14 },
+      { header: "Sales value", key: "salesValue", width: 14 },
+    ];
+    for (const { item, pack, line, stockValuePaisa, salesValuePaisa } of view.rows) {
+      const q = (b: number) => packQty(b, pack.factorToBase);
+      ws.addRow({
+        name: item.brandName,
+        pack: pack.label,
+        opening: q(line.openingBase),
+        purchase: q(line.purchaseBase),
+        salesReturn: q(line.salesReturnBase),
+        total: q(line.totalBase),
+        sales: q(line.salesBase),
+        purchaseReturn: q(line.purchaseReturnBase),
+        stockOut: q(line.stockOutBase),
+        adjust: q(line.adjustBase),
+        closing: q(line.closingBase),
+        rate: rupees(pack.ratePaisa),
+        stockValue: rupees(stockValuePaisa),
+        salesValue: rupees(salesValuePaisa),
+      });
+    }
+    const total = ws.addRow({
+      name: "Total",
+      stockValue: rupees(view.totals.stockValuePaisa),
+      salesValue: rupees(view.totals.salesValuePaisa),
+    });
+    total.font = { bold: true };
+    if (view.ledgers.length > 0) {
+      const mv = wb.addWorksheet("Movements");
+      mv.columns = [
+        { header: "Medicine", key: "name", width: 30 },
+        { header: "Pack", key: "pack", width: 18 },
+        { header: "Date / Time", key: "at", width: 24 },
+        { header: "Particulars", key: "particulars", width: 26 },
+        { header: "Reference", key: "ref", width: 28 },
+        { header: "Batch no.", key: "batch", width: 14 },
+        { header: "In", key: "in", width: 10 },
+        { header: "Out", key: "out", width: 10 },
+        { header: "Balance", key: "balance", width: 10 },
+      ];
+      for (const { item, ledger } of view.ledgers) {
+        const pack = statementPack(item.units);
+        const q = (b: number) => packQty(b, pack.factorToBase);
+        mv.addRow({ name: item.brandName, pack: pack.label, at: bsTextNumeric(view.fromBs), particulars: "Opening stock", balance: q(ledger.openingBase) });
+        for (const l of ledger.lines) {
+          mv.addRow({
+            name: item.brandName,
+            pack: pack.label,
+            at: stampNumeric(l.at),
+            particulars: l.particulars,
+            ref: [l.docNo, l.party].filter(Boolean).join(" · "),
+            batch: l.batchNo,
+            in: l.inBase ? q(l.inBase) : null,
+            out: l.outBase ? q(l.outBase) : null,
+            balance: q(l.balanceBase),
+          });
+        }
+        mv.addRow({
+          name: item.brandName,
+          pack: pack.label,
+          at: bsTextNumeric(view.toBs),
+          particulars: "Closing stock",
+          in: q(ledger.inBase),
+          out: q(ledger.outBase),
+          balance: q(ledger.closingBase),
+        });
+      }
+      mv.getRow(1).font = { bold: true };
+    }
+    ws.getRow(1).font = { bold: true };
+    const buffer = await wb.xlsx.writeBuffer();
+    return new NextResponse(buffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Content-Disposition": `attachment; filename="stock-ledger-${view.fromBs}_${view.toBs}.xlsx"`,
+      },
+    });
   } else if (report === "shelf-list") {
     // A stock-take sheet: the shop in the order it is walked, with the
     // unshelved at the end where they read as the work remaining.

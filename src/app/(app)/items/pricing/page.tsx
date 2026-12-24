@@ -1,6 +1,7 @@
 import { requirePermission } from "@/lib/session";
 import { requireModulePage } from "@/lib/modules";
 import { listItems } from "@/lib/repos/items";
+import { getShowInactiveItems } from "@/lib/repos/company";
 import { PageShell } from "@/components/app/page-shell";
 import { PricingGrid } from "@/components/app/pricing-grid";
 
@@ -8,9 +9,9 @@ export default async function PricingPage() {
   await requirePermission("prices.manage");
   await requireModulePage("pharmacy");
 
-  // Inactive items too: a medicine can be switched off and still need a price
-  // before it is switched back on.
-  const items = await listItems(true);
+  // Switched-off items only when Settings → Company says Items shows them
+  // (0044): then one can still be priced before it is switched back on.
+  const items = await listItems(await getShowInactiveItems());
 
   return (
     <PageShell title="Set prices">

@@ -24,11 +24,17 @@ export default async function CurrentStockPage() {
   await requireModulePage("pharmacy");
   const todayIso = adToIso(new Date());
 
-  const [items, stock, company] = await Promise.all([
+  const [allItems, stock, company] = await Promise.all([
     listItems(true),
     itemStockMap(todayIso),
     getCompany(),
   ]);
+  // Items that are switched off are not listed (owner, 2083-09-09), unless
+  // stock is still on hand, so no stock goes missing from this list.
+  const items = allItems.filter((i) => {
+    const s = stock.get(i.id);
+    return i.active || (s?.sellableBaseQty ?? 0) > 0 || (s?.expiredBaseQty ?? 0) > 0;
+  });
   const windowIso = daysAheadIso(company.expiryAlertDays);
   const [valuation, counts] = await Promise.all([
     stockValuation(todayIso),

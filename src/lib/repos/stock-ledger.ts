@@ -11,6 +11,7 @@
 import "server-only";
 import { db } from "@/lib/db";
 import type { StockMoveReason } from "@/lib/repos/batches";
+import type { StatementMoves } from "@/lib/stock-statement";
 
 /** The UTC instant a Nepal calendar day (AD "YYYY-MM-DD") starts. */
 export function nepalDayStartUtc(adIso: string): string {
@@ -171,4 +172,101 @@ export async function stockLedger(itemId: string, fromAd: string, toAd: string):
   const inBase = groups.reduce((s, g) => s + g.inBase, 0);
   const outBase = groups.reduce((s, g) => s + g.outBase, 0);
   return { openingBase, closingBase: openingBase + inBase - outBase, inBase, outBase, groups, lines };
+}
+
+/** Nothing moved and nothing billed: a medicine's line before its moves are added. */
+function emptyMoves(): StatementMoves {
+  return {
+    openingBase: 0, purchase: 0, saleReturn: 0, billCancel: 0, sale: 0,
+    purchaseReturn: 0, stockOut: 0, openingEntry: 0, correction: 0, salesValuePaisa: 0,
+  };
+}
+
+const MOVE_FIELD: Record<LedgerGroup, Exclude<keyof StatementMoves, "openingBase" | "salesValuePaisa">> = {
+  opening_entry: "openingEntry",
+  purchase: "purchase",
+  sale_return: "saleReturn",
+  bill_cancel: "billCancel",
+  sale: "sale",
+  purchase_return: "purchaseReturn",
+  stock_out: "stockOut",
+  correction: "correction",
+};
+
+/**
+ * The statement (owner, 2083-09-09): every given medicine's stock between two
+ * dates, by kind of movement, from the same moves and the same Nepal days as
+ * `stockLedger`, in four reads however many medicines there are. Sales value
+ * is what the medicine's lines were billed at (each line's own discount off,
+ * not a discount on the whole bill), for the sales in the period, less bills
+ * cancelled and lines returned in the period. A medicine with no move has a
+ * line of zeros.
+ */
+export async function stockStatement(itemIds: string[], fromAd: string, toAd: string): Promise<Map<string, StatementMoves>> {
+  const out = new Map<string, StatementMoves>(itemIds.map((id) => [id, emptyMoves()]));
+  if (itemIds.length === 0) return out;
+  const start = nepalDayStartUtc(fromAd);
+  const end = nepalDayStartUtc(nextDay(toAd));
+  // the medicines' ids travel through a JSON list, so one statement serves thousands
+  const ids = JSON.stringify(itemIds);
+  const chosen = "IN (SELECT value FROM json_each(?))";
+  const inRange = (alias: string) => `${alias}.at >= ? AND ${alias}.at < ?`;
+  const [openRes, movesRes, soldRes, backRes] = await Promise.all([
+    db().execute({
+      sql: `SELECT item_id, IFNULL(SUM(base_qty_delta), 0) AS q FROM stock_moves
+             WHERE item_id ${chosen} AND at < ? GROUP BY item_id`,
+      args: [ids, start],
+    }),
+    db().execute({
+      sql: `SELECT m.item_id, m.reason, m.ref_table, SUM(m.base_qty_delta) AS q FROM stock_moves m
+             WHERE m.item_id ${chosen} AND ${inRange("m")}
+             GROUP BY m.item_id, m.reason, m.ref_table`,
+      args: [ids, start, end],
+    }),
+    db().execute({
+      sql: `SELECT bl.item_id, SUM(bl.amount_paisa) AS v FROM bill_lines bl
+             WHERE bl.item_id ${chosen}
+               AND EXISTS (SELECT 1 FROM stock_moves m
+                            WHERE m.ref_table = 'bills' AND m.ref_id = bl.bill_id AND m.item_id = bl.item_id
+                              AND m.reason = 'sale' AND ${inRange("m")})
+             GROUP BY bl.item_id`,
+      args: [ids, start, end],
+    }),
+    db().execute({
+      sql: `SELECT item_id, SUM(v) AS v FROM (
+              SELECT bl.item_id, bl.amount_paisa AS v FROM bill_lines bl
+               WHERE bl.item_id ${chosen}
+                 AND EXISTS (SELECT 1 FROM stock_moves m
+                              WHERE m.ref_table = 'bill_cancel' AND m.ref_id = bl.bill_id AND m.item_id = bl.item_id
+                                AND ${inRange("m")})
+              UNION ALL
+              SELECT bl.item_id, srl.amount_paisa AS v FROM sale_return_lines srl
+                JOIN bill_lines bl ON bl.id = srl.bill_line_id
+               WHERE bl.item_id ${chosen}
+                 AND EXISTS (SELECT 1 FROM stock_moves m
+                              WHERE m.ref_table = 'sale_returns' AND m.ref_id = srl.sale_return_id AND m.item_id = bl.item_id
+                                AND ${inRange("m")}))
+             GROUP BY item_id`,
+      args: [ids, start, end, ids, start, end],
+    }),
+  ]);
+  for (const r of openRes.rows) {
+    const m = out.get(r.item_id as string);
+    if (m) m.openingBase = Number(r.q ?? 0);
+  }
+  for (const r of movesRes.rows) {
+    const m = out.get(r.item_id as string);
+    if (!m) continue;
+    const field = MOVE_FIELD[groupOf(r.reason as StockMoveReason, (r.ref_table as string | null) ?? null)];
+    m[field] += Number(r.q ?? 0);
+  }
+  for (const r of soldRes.rows) {
+    const m = out.get(r.item_id as string);
+    if (m) m.salesValuePaisa += Number(r.v ?? 0);
+  }
+  for (const r of backRes.rows) {
+    const m = out.get(r.item_id as string);
+    if (m) m.salesValuePaisa -= Number(r.v ?? 0);
+  }
+  return out;
 }

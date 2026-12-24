@@ -86,6 +86,9 @@ export const VOUCHER_LABEL: Record<VoucherType, string> = {
   opening: "Starting balances",
 };
 
+/** On the Expense list, the category that means payments to suppliers rather than a head. */
+export const SUPPLIER_CATEGORY = "suppliers";
+
 export const VOUCHER_PREFIX: Record<VoucherType, string> = {
   payment: "PV",
   receipt: "RV",
