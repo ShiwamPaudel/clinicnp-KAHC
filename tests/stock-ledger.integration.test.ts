@@ -190,6 +190,21 @@ describe("the statement (owner, 2083-09-09)", () => {
     expect((await stockStatement([itemId], "2026-11-27", "2026-11-27")).get(itemId)!.salesValuePaisa).toBe(-2000);
   });
 
+  it("values purchases and the stock left at each batch's purchase cost", async () => {
+    const { stockStatement } = await import("@/lib/repos/stock-ledger");
+    const { db } = await import("@/lib/db");
+    // every batch here cost Rs 1 a tablet: 50 bought on the 5th; 113 left on the 27th
+    const week = (await stockStatement([itemId], "2026-11-21", "2026-11-27")).get(itemId)!;
+    expect(week.purchaseCostPaisa).toBe(5000);
+    expect(week.closingCostPaisa).toBe(11300);
+    // the stock left today, at cost, is what the batches hold now
+    const now = (await stockStatement([itemId], "2026-11-01", "2030-12-31")).get(itemId)!;
+    const shelf = Number((await db().execute({ sql: "SELECT SUM(remaining_base_qty * purchase_cost_paisa_per_base) v FROM batches WHERE item_id = ?", args: [itemId] })).rows[0]!.v);
+    expect(now.closingCostPaisa).toBe(shelf);
+    // no purchase in a window after it
+    expect((await stockStatement([itemId], "2026-11-26", "2026-11-27")).get(itemId)!.purchaseCostPaisa).toBe(0);
+  });
+
   it("gives a medicine that never moved a line of zeros, and reads many at once", async () => {
     const { stockStatement } = await import("@/lib/repos/stock-ledger");
     const all = await stockStatement([itemId, quietId, "no-such-item"], "2026-11-21", "2026-11-27");
@@ -197,6 +212,7 @@ describe("the statement (owner, 2083-09-09)", () => {
     expect(all.get(quietId)).toEqual({
       openingBase: 0, purchase: 0, saleReturn: 0, billCancel: 0, sale: 0,
       purchaseReturn: 0, stockOut: 0, openingEntry: 0, correction: 0, salesValuePaisa: 0,
+      purchaseCostPaisa: 0, closingCostPaisa: 0,
     });
     expect(all.get(itemId)!.sale).toBe(-44);
     expect((await stockStatement([], "2026-11-21", "2026-11-27")).size).toBe(0);

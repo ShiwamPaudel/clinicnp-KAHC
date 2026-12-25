@@ -32,6 +32,10 @@ export interface StatementMoves {
   correction: number;
   /** billed for this medicine in the period, cancelled bills taken off (paisa) */
   salesValuePaisa: number;
+  /** what came in by purchase in the period, at each batch's purchase cost (paisa) */
+  purchaseCostPaisa: number;
+  /** the stock left at the end of the period, at each batch's purchase cost (paisa) */
+  closingCostPaisa: number;
 }
 
 /** One line of the statement, quantities in base units. */

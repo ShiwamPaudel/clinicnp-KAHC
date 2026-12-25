@@ -38,6 +38,7 @@
     "next": "15.5.25",
     "next-auth": "5.0.0-beta.32",
     "onnxruntime-web": "^1.30.0",
+    "pdf-lib": "1.17.1",
     "ppu-ocv": "^4.0.0",
     "ppu-paddle-ocr": "^6.6.0",
     "qrcode": "1.5.4",

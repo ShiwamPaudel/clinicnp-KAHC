@@ -27,6 +27,30 @@ export interface StatementRow {
   line: StatementLine;
   stockValuePaisa: number;
   salesValuePaisa: number;
+  /** the opening stock at the same selling rate */
+  openingValuePaisa: number;
+  purchaseCostPaisa: number;
+  closingCostPaisa: number;
+}
+
+/** The statement's totals, under it (owner, 2083-09-10, after the distributors' sheets). */
+export interface StatementTotals {
+  openingValuePaisa: number;
+  purchaseCostPaisa: number;
+  salesValuePaisa: number;
+  stockValuePaisa: number;
+  closingCostPaisa: number;
+}
+
+/** The totals as they are printed under the statement, in this order. */
+export function totalLines(t: StatementTotals): { label: string; paisa: number }[] {
+  return [
+    { label: "Total opening stock value in rupees (at selling rate)", paisa: t.openingValuePaisa },
+    { label: "Total purchase value in rupees (at cost)", paisa: t.purchaseCostPaisa },
+    { label: "Total sales value in rupees", paisa: t.salesValuePaisa },
+    { label: "Total stock value in rupees (at selling rate)", paisa: t.stockValuePaisa },
+    { label: "Total stock value in rupees (at cost)", paisa: t.closingCostPaisa },
+  ];
 }
 
 export interface StockStatementView {
@@ -39,7 +63,7 @@ export interface StockStatementView {
   /** the medicines chosen in the address; empty = all of them */
   chosen: Item[];
   rows: StatementRow[];
-  totals: { stockValuePaisa: number; salesValuePaisa: number };
+  totals: StatementTotals;
   /** each chosen medicine's movements in full; none when all are shown */
   ledgers: { item: Item; ledger: StockLedger }[];
 }
@@ -75,7 +99,9 @@ export async function loadStockStatement(sp: StatementParams): Promise<StockStat
   const items = await listItems();
   const chosen = chosenItems(sp.item, items);
   const backwards = fromBs > toBs;
-  const empty = { stockValuePaisa: 0, salesValuePaisa: 0 };
+  const empty: StatementTotals = {
+    openingValuePaisa: 0, purchaseCostPaisa: 0, salesValuePaisa: 0, stockValuePaisa: 0, closingCostPaisa: 0,
+  };
   if (backwards) return { fromBs, toBs, backwards, items, chosen, rows: [], totals: empty, ledgers: [] };
 
   const fromAd = adToIso(toAD(bsFromDbText(fromBs)));
@@ -89,10 +115,25 @@ export async function loadStockStatement(sp: StatementParams): Promise<StockStat
     const m = moves.get(item.id)!;
     const pack = statementPack(item.units);
     const line = statementLine(m);
-    return { item, pack, line, stockValuePaisa: stockValuePaisa(line.closingBase, pack), salesValuePaisa: m.salesValuePaisa };
+    return {
+      item,
+      pack,
+      line,
+      stockValuePaisa: stockValuePaisa(line.closingBase, pack),
+      salesValuePaisa: m.salesValuePaisa,
+      openingValuePaisa: stockValuePaisa(line.openingBase, pack),
+      purchaseCostPaisa: m.purchaseCostPaisa,
+      closingCostPaisa: m.closingCostPaisa,
+    };
   });
-  const totals = rows.reduce(
-    (s, r) => ({ stockValuePaisa: s.stockValuePaisa + r.stockValuePaisa, salesValuePaisa: s.salesValuePaisa + r.salesValuePaisa }),
+  const totals = rows.reduce<StatementTotals>(
+    (s, r) => ({
+      openingValuePaisa: s.openingValuePaisa + r.openingValuePaisa,
+      purchaseCostPaisa: s.purchaseCostPaisa + r.purchaseCostPaisa,
+      salesValuePaisa: s.salesValuePaisa + r.salesValuePaisa,
+      stockValuePaisa: s.stockValuePaisa + r.stockValuePaisa,
+      closingCostPaisa: s.closingCostPaisa + r.closingCostPaisa,
+    }),
     empty,
   );
   return { fromBs, toBs, backwards, items, chosen, rows, totals, ledgers };

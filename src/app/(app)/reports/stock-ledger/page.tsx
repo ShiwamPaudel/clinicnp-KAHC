@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { Download, FileText } from "lucide-react";
 import { requirePermission } from "@/lib/session";
 import { requireModulePage } from "@/lib/modules";
@@ -15,7 +14,8 @@ export const metadata = { title: "Stock ledger" };
 /**
  * The Stock ledger (owner, 2083-09-09): for the dates chosen, a statement of
  * every medicine that is switched on, or only the ones chosen, then each
- * chosen medicine's movements in full (D-254). As a PDF or an Excel file too.
+ * chosen medicine's movements in full (D-254). As a PDF file or an Excel file too,
+ * both made on the server (`/api/export/stock-ledger`, `format=pdf` for the PDF).
  */
 export default async function StockLedgerPage({
   searchParams,
@@ -55,18 +55,12 @@ export default async function StockLedgerPage({
       ) : (
         <div className="flex flex-col gap-8">
           <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[13px] text-sage-600">
-                {chosen.length > 0
-                  ? `${chosen.length} medicine${chosen.length === 1 ? "" : "s"} chosen`
-                  : `All ${rows.length} medicines that are switched on`}
-                {" · "}in each medicine&apos;s pack
-              </p>
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <div className="flex items-center gap-2">
-                <Link href={`/print/stock-ledger?${address}`} target="_blank" className={button}>
+                <a href={`/api/export/stock-ledger?${address}&format=pdf`} className={button}>
                   <FileText className="h-4 w-4" />
                   PDF
-                </Link>
+                </a>
                 <a href={`/api/export/stock-ledger?${address}`} className={button}>
                   <Download className="h-4 w-4" />
                   Excel
@@ -76,7 +70,7 @@ export default async function StockLedgerPage({
             <StockStatementTable rows={rows} totals={totals} hrefFor={hrefFor} />
             <p className="text-[12px] text-sage-500">
               Sales return includes cancelled bills. Adjust is opening stock entered and count corrections. Stock value is
-              the closing stock at today&apos;s selling rate. Sales value is what was billed, before a discount on the whole
+              the closing stock at today&apos;s selling rate, or at each batch&apos;s purchase cost. Sales value is what was billed, before a discount on the whole
               bill, less cancelled bills.
             </p>
           </div>

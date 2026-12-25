@@ -1,6 +1,6 @@
 import { formatPaisa } from "@/lib/money";
 import { packQtyText } from "@/lib/stock-statement";
-import type { StatementRow } from "@/lib/stock-statement-view";
+import { totalLines, type StatementRow, type StatementTotals } from "@/lib/stock-statement-view";
 import { cn } from "@/lib/cn";
 
 /**
@@ -15,7 +15,7 @@ export function StockStatementTable({
   hrefFor,
 }: {
   rows: StatementRow[];
-  totals: { stockValuePaisa: number; salesValuePaisa: number };
+  totals: StatementTotals;
   hrefFor: (itemId: string) => string;
 }) {
   const head = "whitespace-nowrap px-2.5 py-2 text-left font-semibold";
@@ -68,16 +68,16 @@ export function StockStatementTable({
             );
           })}
         </tbody>
-        <tfoot className="border-t-2 border-line font-semibold text-sage-900">
-          <tr>
-            <td className="px-2.5 py-2" colSpan={12}>
-              Total ({rows.length} medicine{rows.length === 1 ? "" : "s"})
-            </td>
-            <td className={num}>{formatPaisa(totals.stockValuePaisa, false)}</td>
-            <td className={num}>{formatPaisa(totals.salesValuePaisa, false)}</td>
-          </tr>
-        </tfoot>
       </table>
+      {/* the totals under the statement, as on the distributors' sheets */}
+      <div className="border-t-2 border-line px-2.5 py-2">
+        {totalLines(totals).map((t) => (
+          <div key={t.label} className="flex max-w-[560px] justify-between gap-4 py-0.5 text-[13px] font-semibold text-sage-900">
+            <span>{t.label}</span>
+            <span className="tnum">{formatPaisa(t.paisa, false)}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -15,6 +15,7 @@ import {
 const none: StatementMoves = {
   openingBase: 0, purchase: 0, saleReturn: 0, billCancel: 0, sale: 0,
   purchaseReturn: 0, stockOut: 0, openingEntry: 0, correction: 0, salesValuePaisa: 0,
+  purchaseCostPaisa: 0, closingCostPaisa: 0,
 };
 
 describe("statementLine", () => {

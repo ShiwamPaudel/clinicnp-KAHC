@@ -179,10 +179,14 @@ function emptyMoves(): StatementMoves {
   return {
     openingBase: 0, purchase: 0, saleReturn: 0, billCancel: 0, sale: 0,
     purchaseReturn: 0, stockOut: 0, openingEntry: 0, correction: 0, salesValuePaisa: 0,
+    purchaseCostPaisa: 0, closingCostPaisa: 0,
   };
 }
 
-const MOVE_FIELD: Record<LedgerGroup, Exclude<keyof StatementMoves, "openingBase" | "salesValuePaisa">> = {
+const MOVE_FIELD: Record<
+  LedgerGroup,
+  Exclude<keyof StatementMoves, "openingBase" | "salesValuePaisa" | "purchaseCostPaisa" | "closingCostPaisa">
+> = {
   opening_entry: "openingEntry",
   purchase: "purchase",
   sale_return: "saleReturn",
@@ -199,8 +203,9 @@ const MOVE_FIELD: Record<LedgerGroup, Exclude<keyof StatementMoves, "openingBase
  * `stockLedger`, in four reads however many medicines there are. Sales value
  * is what the medicine's lines were billed at (each line's own discount off,
  * not a discount on the whole bill), for the sales in the period, less bills
- * cancelled and lines returned in the period. A medicine with no move has a
- * line of zeros.
+ * cancelled and lines returned in the period. Purchases and the closing
+ * stock are also valued at each batch's purchase cost. A medicine with no move
+ * has a line of zeros.
  */
 export async function stockStatement(itemIds: string[], fromAd: string, toAd: string): Promise<Map<string, StatementMoves>> {
   const out = new Map<string, StatementMoves>(itemIds.map((id) => [id, emptyMoves()]));
@@ -213,12 +218,16 @@ export async function stockStatement(itemIds: string[], fromAd: string, toAd: st
   const inRange = (alias: string) => `${alias}.at >= ? AND ${alias}.at < ?`;
   const [openRes, movesRes, soldRes, backRes] = await Promise.all([
     db().execute({
-      sql: `SELECT item_id, IFNULL(SUM(base_qty_delta), 0) AS q FROM stock_moves
-             WHERE item_id ${chosen} AND at < ? GROUP BY item_id`,
+      sql: `SELECT m.item_id, IFNULL(SUM(m.base_qty_delta), 0) AS q,
+                   IFNULL(SUM(m.base_qty_delta * b.purchase_cost_paisa_per_base), 0) AS c
+              FROM stock_moves m JOIN batches b ON b.id = m.batch_id
+             WHERE m.item_id ${chosen} AND m.at < ? GROUP BY m.item_id`,
       args: [ids, start],
     }),
     db().execute({
-      sql: `SELECT m.item_id, m.reason, m.ref_table, SUM(m.base_qty_delta) AS q FROM stock_moves m
+      sql: `SELECT m.item_id, m.reason, m.ref_table, SUM(m.base_qty_delta) AS q,
+                   SUM(m.base_qty_delta * b.purchase_cost_paisa_per_base) AS c
+              FROM stock_moves m JOIN batches b ON b.id = m.batch_id
              WHERE m.item_id ${chosen} AND ${inRange("m")}
              GROUP BY m.item_id, m.reason, m.ref_table`,
       args: [ids, start, end],
@@ -252,13 +261,17 @@ export async function stockStatement(itemIds: string[], fromAd: string, toAd: st
   ]);
   for (const r of openRes.rows) {
     const m = out.get(r.item_id as string);
-    if (m) m.openingBase = Number(r.q ?? 0);
+    if (!m) continue;
+    m.openingBase = Number(r.q ?? 0);
+    m.closingCostPaisa += Number(r.c ?? 0);
   }
   for (const r of movesRes.rows) {
     const m = out.get(r.item_id as string);
     if (!m) continue;
-    const field = MOVE_FIELD[groupOf(r.reason as StockMoveReason, (r.ref_table as string | null) ?? null)];
-    m[field] += Number(r.q ?? 0);
+    const group = groupOf(r.reason as StockMoveReason, (r.ref_table as string | null) ?? null);
+    m[MOVE_FIELD[group]] += Number(r.q ?? 0);
+    m.closingCostPaisa += Number(r.c ?? 0);
+    if (group === "purchase") m.purchaseCostPaisa += Number(r.c ?? 0);
   }
   for (const r of soldRes.rows) {
     const m = out.get(r.item_id as string);

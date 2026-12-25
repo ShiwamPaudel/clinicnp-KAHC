@@ -29,7 +29,9 @@ import { getModules } from "@/lib/modules";
 import { formatDocNo } from "@/lib/invoice-number";
 import { adToIso } from "@/lib/bs";
 import { can, getRequestUser } from "@/lib/session";
-import { loadStockStatement } from "@/lib/stock-statement-view";
+import { loadStockStatement, totalLines } from "@/lib/stock-statement-view";
+import { stockStatementPdf } from "@/lib/stock-statement-pdf";
+import { getCompany } from "@/lib/repos/company";
 import { packQty, statementPack } from "@/lib/stock-statement";
 import { bsTextNumeric, stampNumeric } from "@/lib/print-format";
 
@@ -370,6 +372,19 @@ export async function GET(
       from: url.searchParams.get("from"),
       to: url.searchParams.get("to"),
     });
+    const fileName = `stock-ledger-${view.fromBs}_${view.toBs}`;
+    // the same statement as a PDF file, ready to keep or send (owner, 2083-09-10)
+    if (url.searchParams.get("format") === "pdf") {
+      const company = await getCompany();
+      const pdf = await stockStatementPdf(view, { name: company.name, address: company.address, panNo: company.panNo });
+      return new NextResponse(Buffer.from(pdf), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/pdf",
+          "Content-Disposition": `attachment; filename="${fileName}.pdf"`,
+        },
+      });
+    }
     ws.name = "Stock ledger";
     ws.columns = [
       { header: "Medicine", key: "name", width: 30 },
@@ -406,12 +421,12 @@ export async function GET(
         salesValue: rupees(salesValuePaisa),
       });
     }
-    const total = ws.addRow({
-      name: "Total",
-      stockValue: rupees(view.totals.stockValuePaisa),
-      salesValue: rupees(view.totals.salesValuePaisa),
-    });
-    total.font = { bold: true };
+    // the totals under the statement, as on screen
+    ws.addRow({});
+    for (const t of totalLines(view.totals)) {
+      const r = ws.addRow({ name: t.label, pack: rupees(t.paisa) });
+      r.font = { bold: true };
+    }
     if (view.ledgers.length > 0) {
       const mv = wb.addWorksheet("Movements");
       mv.columns = [
@@ -460,7 +475,7 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="stock-ledger-${view.fromBs}_${view.toBs}.xlsx"`,
+        "Content-Disposition": `attachment; filename="${fileName}.xlsx"`,
       },
     });
   } else if (report === "shelf-list") {
