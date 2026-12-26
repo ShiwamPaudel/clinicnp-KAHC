@@ -103,7 +103,9 @@ export const purchaseLineSchema = z
       .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Pick a manufacture date, or leave it empty"),
     expiryDateBs: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick an expiry date"),
     unitLevel: z.number().int().min(0).max(2),
-    qty: z.number().int().min(1, "Quantity required"),
+    // Paid quantity. 0 is allowed for a free-only line: suppliers print the
+    // bonus units on a row of their own when they come from another batch.
+    qty: z.number().int().min(0),
     freeQty: z.number().int().min(0),
     unitCostPaisa: z.number().int().min(0),
     discountPaisa: z.number().int().min(0),
@@ -112,6 +114,9 @@ export const purchaseLineSchema = z
      * leaves the price alone; a new figure becomes the item's price.
      */
     sellingRatePaisa: z.number().int().min(0).optional(),
+  })
+  .refine((l) => l.qty + l.freeQty > 0, {
+    message: "Enter a quantity, or the free quantity for a free-only line.",
   })
   // Both are zero-padded BS text, so comparing the strings compares the dates.
   .refine((l) => !l.mfgDateBs || l.mfgDateBs <= l.expiryDateBs, {

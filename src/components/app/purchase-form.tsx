@@ -281,6 +281,10 @@ export function PurchaseForm({
         toast.error(`Line ${i + 1}: choose an item.`);
         return;
       }
+      if ((Number(l.qty) || 0) + (Number(l.freeQty) || 0) <= 0) {
+        toast.error(`Line ${i + 1}: enter the quantity, or the free quantity.`);
+        return;
+      }
       if (!l.batchNo.trim()) {
         toast.error(`Line ${i + 1}: enter the batch number.`);
         return;

@@ -5,7 +5,15 @@
 import { describe, it, expect } from "vitest";
 import { purchaseSchema } from "@/lib/validators";
 
-function purchase(line: Partial<{ mfgDateBs: string; expiryDateBs: string }>) {
+function purchase(
+  line: Partial<{
+    mfgDateBs: string;
+    expiryDateBs: string;
+    qty: number;
+    freeQty: number;
+    unitCostPaisa: number;
+  }>,
+) {
   return {
     supplierId: "sup-1",
     supplierInvoiceNo: "INV-1",
@@ -55,5 +63,22 @@ describe("the manufacture date on a purchase line", () => {
     expect(
       purchaseSchema.safeParse(purchase({ expiryDateBs: "" })).success,
     ).toBe(false);
+  });
+});
+
+describe("a free-only purchase line", () => {
+  it("is accepted with no paid quantity when free units are given", () => {
+    // BMD bills print bonus units from another batch on a row of their own:
+    // "-- do -- 26588 2029/03 6 F 0.00".
+    expect(
+      purchaseSchema.safeParse(purchase({ qty: 0, freeQty: 6, unitCostPaisa: 0 }))
+        .success,
+    ).toBe(true);
+  });
+
+  it("is refused when there is neither a paid nor a free quantity", () => {
+    const r = purchaseSchema.safeParse(purchase({ qty: 0, freeQty: 0 }));
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]?.message).toMatch(/free quantity/);
   });
 });
