@@ -146,18 +146,21 @@ export type PurchaseFormInput = z.infer<typeof purchaseSchema>;
 
 export const purchaseReturnSchema = z.object({
   supplierId: z.string().min(1),
+  /** the bill the goods came on (0045) */
+  purchaseId: z.string().min(1, "Choose the bill"),
   dateBs: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date"),
   reason: z.string(),
+  /** what the supplier credits, from their credit note */
+  creditPaisa: z.number().int().min(0, "The amount cannot be less than nothing"),
   lines: z
     .array(
       z.object({
         batchId: z.string().min(1),
-        itemId: z.string().min(1),
-        baseQty: z.number().int().min(1),
-        costPaisa: z.number().int().min(0),
+        unitLevel: z.number().int().min(0).max(2),
+        qty: z.number().int().min(1),
       }),
     )
-    .min(1, "Choose at least one batch"),
+    .min(1, "Enter a quantity to return for at least one batch"),
 });
 
 // ---- Phase 3: bill ingest (outbox -> /api/bills) ----

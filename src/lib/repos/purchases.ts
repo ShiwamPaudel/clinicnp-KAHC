@@ -11,7 +11,6 @@ import {
   getOpenFiscalYear,
   bootstrapCurrentFiscalYear,
 } from "@/lib/repos/fiscal";
-import { applyStockMove } from "@/lib/repos/batches";
 import { voucherNoLabel } from "@/lib/accounting";
 
 export interface PurchaseLineInput {
@@ -259,6 +258,8 @@ export interface PurchaseListRow {
   dateBs: string;
   dateAd: string;
   totalPaisa: number;
+  /** purchase returns made against this bill (0045) */
+  returnedPaisa: number;
   /** delivery paid to a courier for this bill, each a payment voucher (0030) */
   delivery: PurchaseCharge[];
 }
@@ -273,7 +274,8 @@ export async function listPurchases(): Promise<PurchaseListRow[]> {
   const [res, charges] = await Promise.all([
     db().execute(
       `SELECT p.id, p.purchase_no, p.supplier_invoice_no, p.date_bs, p.date_ad,
-              p.total_paisa, s.name AS supplier_name
+              p.total_paisa, s.name AS supplier_name,
+              COALESCE((SELECT SUM(r.total_paisa) FROM purchase_returns r WHERE r.purchase_id = p.id), 0) AS returned
        FROM purchases p JOIN suppliers s ON s.id = p.supplier_id
        ORDER BY p.date_ad DESC, p.created_at DESC`,
     ),
@@ -307,6 +309,7 @@ export async function listPurchases(): Promise<PurchaseListRow[]> {
     dateBs: r.date_bs as string,
     dateAd: r.date_ad as string,
     totalPaisa: Number(r.total_paisa),
+    returnedPaisa: Number(r.returned),
     delivery: byPurchase.get(r.id as string) ?? [],
   }));
 }
@@ -328,59 +331,162 @@ export interface PurchaseReturnLineInput {
   batchId: string;
   itemId: string;
   baseQty: number;
+  /** what leaves the stock: base quantity times the batch's cost */
   costPaisa: number;
 }
 
 export interface PurchaseReturnInput {
   supplierId: string;
+  /** the bill the goods came on; it is what the return comes off (0045) */
+  purchaseId?: string | null;
   dateAd: string;
   dateBs: string;
   reason: string;
   lines: PurchaseReturnLineInput[];
+  /**
+   * What comes off the supplier's balance, when their credit note says other
+   * than the stock cost (3,232.80 rounded to 3,233.00). Defaults to the cost.
+   */
+  creditPaisa?: number;
   userId: string;
 }
 
-/** Record a purchase return: stock down (guarded), header + lines, ledger credited. */
+export class PurchaseReturnShortError extends Error {
+  userMessage = "There is less of that batch in stock than the return. Reload and try again.";
+}
+
+/**
+ * Record a purchase return in one transaction: stock down (guarded), header
+ * and lines, and the supplier's balance down by what they credit.
+ */
 export async function createPurchaseReturn(
   input: PurchaseReturnInput,
 ): Promise<string> {
   const returnId = ulid();
   const now = new Date().toISOString();
-  const total = input.lines.reduce((s, l) => s + l.costPaisa, 0);
+  const cost = input.lines.reduce((s, l) => s + l.costPaisa, 0);
+  const credit = input.creditPaisa ?? cost;
 
-  await db().execute({
-    sql: `INSERT INTO purchase_returns
-            (id, return_no, supplier_id, date_ad, date_bs, reason, total_paisa, user_id, created_at)
-          VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      returnId,
-      input.supplierId,
-      input.dateAd,
-      input.dateBs,
-      input.reason,
-      total,
-      input.userId,
-      now,
-    ],
-  });
+  const tx = await db().transaction("write");
+  try {
+    await tx.execute({
+      sql: `INSERT INTO purchase_returns
+              (id, return_no, supplier_id, purchase_id, date_ad, date_bs, reason, total_paisa, user_id, created_at)
+            VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        returnId,
+        input.supplierId,
+        input.purchaseId ?? null,
+        input.dateAd,
+        input.dateBs,
+        input.reason,
+        credit,
+        input.userId,
+        now,
+      ],
+    });
 
-  for (const l of input.lines) {
-    await applyStockMove({
-      batchId: l.batchId,
-      itemId: l.itemId,
-      baseQtyDelta: -l.baseQty,
-      reason: "purchase_return",
-      refTable: "purchase_returns",
-      refId: returnId,
-      userId: input.userId,
-    });
-    await db().execute({
-      sql: `INSERT INTO purchase_return_lines
-              (id, purchase_return_id, batch_id, base_qty, cost_paisa)
-            VALUES (?, ?, ?, ?, ?)`,
-      args: [ulid(), returnId, l.batchId, l.baseQty, l.costPaisa],
-    });
+    for (const l of input.lines) {
+      const res = await tx.execute({
+        sql: `UPDATE batches SET remaining_base_qty = remaining_base_qty - ?
+               WHERE id = ? AND remaining_base_qty >= ?`,
+        args: [l.baseQty, l.batchId, l.baseQty],
+      });
+      if (res.rowsAffected !== 1) throw new PurchaseReturnShortError();
+      await tx.execute({
+        sql: `INSERT INTO stock_moves
+                (id, batch_id, item_id, base_qty_delta, reason, ref_table, ref_id, user_id, at)
+              VALUES (?, ?, ?, ?, 'purchase_return', 'purchase_returns', ?, ?, ?)`,
+        args: [ulid(), l.batchId, l.itemId, -l.baseQty, returnId, input.userId, now],
+      });
+      await tx.execute({
+        sql: `INSERT INTO purchase_return_lines
+                (id, purchase_return_id, batch_id, base_qty, cost_paisa)
+              VALUES (?, ?, ?, ?, ?)`,
+        args: [ulid(), returnId, l.batchId, l.baseQty, l.costPaisa],
+      });
+    }
+    await tx.commit();
+  } catch (err) {
+    try {
+      await tx.rollback();
+    } catch {
+      // already unwound
+    }
+    throw err;
   }
 
   return returnId;
+}
+
+/** A line of a bill that still has stock to send back. */
+export interface ReturnableLine {
+  batchId: string;
+  itemId: string;
+  brandName: string;
+  batchNo: string;
+  expiryDateAd: string;
+  /** the unit it was bought in, which the return is entered in by default */
+  unitLevel: number;
+  remainingBaseQty: number;
+  costPaisaPerBase: number;
+}
+
+export interface ReturnableBill {
+  id: string;
+  purchaseNo: string | null;
+  supplierId: string;
+  supplierInvoiceNo: string;
+  dateBs: string;
+  totalPaisa: number;
+  /** already returned against this bill */
+  returnedPaisa: number;
+  lines: ReturnableLine[];
+}
+
+/** Bills that still hold stock, with their lines, for the purchase return form. */
+export async function returnableBills(): Promise<ReturnableBill[]> {
+  const [bills, lines] = await Promise.all([
+    db().execute(
+      `SELECT p.id, p.purchase_no, p.supplier_id, p.supplier_invoice_no, p.date_bs, p.total_paisa,
+              COALESCE((SELECT SUM(r.total_paisa) FROM purchase_returns r WHERE r.purchase_id = p.id), 0) AS returned
+         FROM purchases p
+        WHERE EXISTS (SELECT 1 FROM batches b WHERE b.purchase_id = p.id AND b.remaining_base_qty > 0)
+        ORDER BY p.date_ad DESC, p.created_at DESC`,
+    ),
+    db().execute(
+      `SELECT b.purchase_id, b.id, b.item_id, i.brand_name, b.batch_no, b.expiry_date_ad,
+              b.remaining_base_qty, b.purchase_cost_paisa_per_base, pl.unit_level
+         FROM batches b
+         JOIN items i ON i.id = b.item_id
+         LEFT JOIN purchase_lines pl ON pl.batch_id = b.id
+        WHERE b.purchase_id IS NOT NULL AND b.remaining_base_qty > 0
+        ORDER BY i.brand_name, b.expiry_date_ad`,
+    ),
+  ]);
+  const byBill = new Map<string, ReturnableLine[]>();
+  for (const r of lines.rows) {
+    const list = byBill.get(r.purchase_id as string) ?? [];
+    list.push({
+      batchId: r.id as string,
+      itemId: r.item_id as string,
+      brandName: r.brand_name as string,
+      batchNo: r.batch_no as string,
+      expiryDateAd: r.expiry_date_ad as string,
+      unitLevel: Number(r.unit_level ?? 0),
+      remainingBaseQty: Number(r.remaining_base_qty),
+      costPaisaPerBase: Number(r.purchase_cost_paisa_per_base),
+    });
+    byBill.set(r.purchase_id as string, list);
+  }
+  return bills.rows.map((r: Row) => ({
+    id: r.id as string,
+    purchaseNo: (r.purchase_no as string | null) ?? null,
+    supplierId: r.supplier_id as string,
+    supplierInvoiceNo: r.supplier_invoice_no as string,
+    dateBs: r.date_bs as string,
+    totalPaisa: Number(r.total_paisa),
+    returnedPaisa: Number(r.returned),
+    lines: byBill.get(r.id as string) ?? [],
+  }));
 }

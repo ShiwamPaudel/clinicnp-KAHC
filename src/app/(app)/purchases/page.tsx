@@ -56,6 +56,8 @@ export default async function PurchasesPage() {
               <TH>Their invoice</TH>
               <TH>Date</TH>
               <TH numeric>Total</TH>
+              <TH numeric>Returned</TH>
+              <TH numeric>Net</TH>
               <TH numeric>Delivery</TH>
             </TR>
           </THead>
@@ -67,6 +69,12 @@ export default async function PurchasesPage() {
                 <TD>{p.supplierInvoiceNo || "-"}</TD>
                 <TD>{p.dateBs}</TD>
                 <TD numeric>{formatPaisa(p.totalPaisa)}</TD>
+                <TD numeric className={p.returnedPaisa > 0 ? "" : "text-sage-400"}>
+                  {p.returnedPaisa > 0 ? `- ${formatPaisa(p.returnedPaisa, false)}` : "-"}
+                </TD>
+                <TD numeric className="font-medium text-sage-900">
+                  {formatPaisa(p.totalPaisa - p.returnedPaisa)}
+                </TD>
                 <TD numeric>
                   <PurchaseDelivery
                     purchaseId={p.id}

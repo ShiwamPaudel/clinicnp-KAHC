@@ -222,6 +222,17 @@ pu AS (
          p.total_paisa - (p.subtotal_paisa - p.discount_paisa - p.bill_discount_paisa + p.vat_paisa) AS rnd
     FROM purchases p
    WHERE ${IN_RANGE("p.date_ad")}
+),
+pr AS (
+  -- total: what the supplier credits; cost: what left the stock. A credit
+  -- note that rounds (3,232.80 -> 3,233.00) leaves the difference on Rounding.
+  SELECT r.id, r.supplier_id, r.date_ad, COALESCE(r.return_no, 'Purchase return') AS doc,
+         r.total_paisa AS total,
+         COALESCE((SELECT SUM(rl.cost_paisa) FROM purchase_return_lines rl WHERE rl.purchase_return_id = r.id), r.total_paisa) AS cost,
+         CASE WHEN p.supplier_invoice_no <> '' THEN 'Returned to the supplier · bill ' || p.supplier_invoice_no
+              ELSE 'Returned to the supplier' END AS nar
+    FROM purchase_returns r LEFT JOIN purchases p ON p.id = r.purchase_id
+   WHERE ${IN_RANGE("r.date_ad")}
 )
 SELECT 'bill' AS src, l.id AS src_id, bx.doc, '/bills/' || l.id AS link, bx.date_ad,
        l.acc AS account_id, l.pt AS party_type, l.pi AS party_id, l.seg AS segment, l.dr, l.cr, l.nar AS narration, NULL AS ref_ad, NULL AS ref_no
@@ -285,13 +296,18 @@ SELECT 'purchase', pu.id, pu.doc, '/suppliers/' || pu.supplier_id, pu.date_ad, '
        CASE WHEN pu.inv <> '' THEN 'Supplier bill ' || pu.inv ELSE 'Medicines bought' END, NULL, NULL
   FROM pu WHERE pu.total <> 0
 UNION ALL
-SELECT 'purchase_return', r.id, COALESCE(r.return_no, 'Purchase return'), '/suppliers/' || r.supplier_id, r.date_ad,
-       'sys:pay_suppliers', 'supplier', r.supplier_id, NULL, r.total_paisa, 0, 'Returned to the supplier', NULL, NULL
-  FROM purchase_returns r WHERE ${IN_RANGE("r.date_ad")} AND r.total_paisa <> 0
+SELECT 'purchase_return', pr.id, pr.doc, '/suppliers/' || pr.supplier_id, pr.date_ad,
+       'sys:pay_suppliers', 'supplier', pr.supplier_id, NULL, pr.total, 0, pr.nar, NULL, NULL
+  FROM pr WHERE pr.total <> 0
 UNION ALL
-SELECT 'purchase_return', r.id, COALESCE(r.return_no, 'Purchase return'), '/suppliers/' || r.supplier_id, r.date_ad,
-       'sys:stock', NULL, NULL, 'pharmacy', 0, r.total_paisa, 'Returned to the supplier', NULL, NULL
-  FROM purchase_returns r WHERE ${IN_RANGE("r.date_ad")} AND r.total_paisa <> 0
+SELECT 'purchase_return', pr.id, pr.doc, '/suppliers/' || pr.supplier_id, pr.date_ad,
+       'sys:stock', NULL, NULL, 'pharmacy', 0, pr.cost, pr.nar, NULL, NULL
+  FROM pr WHERE pr.cost <> 0
+UNION ALL
+SELECT 'purchase_return', pr.id, pr.doc, '/suppliers/' || pr.supplier_id, pr.date_ad, 'sys:round_off', NULL, NULL, NULL,
+       CASE WHEN pr.cost > pr.total THEN pr.cost - pr.total ELSE 0 END,
+       CASE WHEN pr.total > pr.cost THEN pr.total - pr.cost ELSE 0 END, 'Rounding on the return', NULL, NULL
+  FROM pr WHERE pr.total <> pr.cost
 UNION ALL
 SELECT 'supplier_payment', sp.id, 'Supplier payment', '/suppliers/' || sp.supplier_id, sp.date_ad,
        'sys:pay_suppliers', 'supplier', sp.supplier_id, NULL, sp.amount_paisa, 0,

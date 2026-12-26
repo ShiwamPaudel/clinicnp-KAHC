@@ -4,9 +4,11 @@ import { revalidatePath } from "next/cache";
 import { assertPermission, NotAuthorizedError } from "@/lib/session";
 import { requireModule, ModuleDisabledError } from "@/lib/modules";
 import { getItem } from "@/lib/repos/items";
+import { getBatch } from "@/lib/repos/batches";
 import {
   createPurchase,
   createPurchaseReturn,
+  PurchaseReturnShortError,
   purchaseTotals,
   purchaseLabel,
   type PurchaseLineInput,
@@ -37,6 +39,7 @@ function handle(err: unknown): ActionResult {
   if (err instanceof NotAuthorizedError) return fail(err.userMessage);
   if (err instanceof VoucherProblem) return fail(err.userMessage);
   if (err instanceof ClosedFiscalYearError) return fail(err.userMessage);
+  if (err instanceof PurchaseReturnShortError) return fail(err.userMessage);
   console.error("[purchases action]", err);
   return fail("Something went wrong. Please try again.");
 }
@@ -173,12 +176,38 @@ export async function createPurchaseReturnAction(
       return fail(parsed.error.issues[0]?.message ?? "Please check the details.");
     }
     const d = parsed.data;
+
+    // Quantities and costs from the server's own records, never the form's:
+    // the batch must be on the chosen bill, and from this supplier.
+    const lines = [];
+    for (const l of d.lines) {
+      const batch = await getBatch(l.batchId);
+      if (!batch || batch.purchaseId !== d.purchaseId || batch.supplierId !== d.supplierId) {
+        return fail("A batch is not on this bill. Reload and try again.");
+      }
+      const item = await getItem(batch.itemId);
+      const unit = item?.units.find((u) => u.level === l.unitLevel);
+      if (!item || !unit) return fail("Pick a valid unit for each line.");
+      const baseQty = l.qty * unit.factorToBase;
+      if (baseQty > batch.remainingBaseQty) {
+        return fail(`${item.brandName}: that is more than is left of batch ${batch.batchNo}.`);
+      }
+      lines.push({
+        batchId: batch.id,
+        itemId: batch.itemId,
+        baseQty,
+        costPaisa: baseQty * batch.costPaisaPerBase,
+      });
+    }
+
     const id = await createPurchaseReturn({
       supplierId: d.supplierId,
+      purchaseId: d.purchaseId,
       dateBs: d.dateBs,
       dateAd: bsToAdIso(d.dateBs),
       reason: d.reason,
-      lines: d.lines,
+      lines,
+      creditPaisa: d.creditPaisa,
       userId: user.id,
     });
     revalidatePath("/purchases");

@@ -214,16 +214,22 @@ export async function supplierLedger(supplierId: string): Promise<{
   }
 
   const returns = await db().execute({
-    sql: `SELECT date_ad, date_bs, total_paisa, reason
-          FROM purchase_returns WHERE supplier_id = ?`,
+    sql: `SELECT r.date_ad, r.date_bs, r.total_paisa, r.reason, p.supplier_invoice_no, p.purchase_no
+          FROM purchase_returns r LEFT JOIN purchases p ON p.id = r.purchase_id
+          WHERE r.supplier_id = ?`,
     args: [supplierId],
   });
   for (const r of returns.rows) {
+    const bill = r.supplier_invoice_no
+      ? ` on bill #${r.supplier_invoice_no as string}`
+      : r.purchase_no
+        ? ` on ${r.purchase_no as string}`
+        : "";
     rows.push({
       dateAd: r.date_ad as string,
       dateBs: r.date_bs as string,
       kind: "purchase_return",
-      description: `Return${r.reason ? " (" + r.reason + ")" : ""}`,
+      description: `Return${bill}${r.reason ? " (" + r.reason + ")" : ""}`,
       deltaPaisa: -Number(r.total_paisa),
     });
   }
