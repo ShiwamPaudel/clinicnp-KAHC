@@ -112,6 +112,23 @@ function MarginNote({ line }: { line: LineState }) {
   );
 }
 
+/**
+ * "20 × 474.19 = 9,483.80" under the cost, so each line reads against the
+ * AMOUNT column of the paper. Free units are not in it: the bill charges for
+ * the paid quantity only. Right-aligned so it grows left, away from the
+ * margin note under the price.
+ */
+function AmountNote({ line }: { line: LineState }) {
+  const qty = Number(line.qty) || 0;
+  const cost = toPaisa(Number(line.costRupees) || 0);
+  if (qty <= 0 || cost <= 0) return null;
+  return (
+    <p className="tnum absolute right-0 top-full mt-1 whitespace-nowrap text-[12px] text-sage-600">
+      {qty} × {formatPaisa(cost, false)} = {formatPaisa(qty * cost, false)}
+    </p>
+  );
+}
+
 type PaidNow = "credit" | "full" | "part";
 
 export function PurchaseForm({
@@ -521,13 +538,16 @@ export function PurchaseForm({
                 )}
 
                 <Field label="Cost each (रू)" htmlFor={`cost-${i}`}>
-                  <Input
-                    id={`cost-${i}`}
-                    numeric
-                    inputMode="decimal"
-                    value={l.costRupees}
-                    onChange={(e) => setLine(i, { costRupees: e.target.value })}
-                  />
+                  <div className="relative">
+                    <Input
+                      id={`cost-${i}`}
+                      numeric
+                      inputMode="decimal"
+                      value={l.costRupees}
+                      onChange={(e) => setLine(i, { costRupees: e.target.value })}
+                    />
+                    <AmountNote line={l} />
+                  </div>
                 </Field>
 
                 <Field label="Price each (रू)" htmlFor={`sell-${i}`}>
