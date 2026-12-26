@@ -7,6 +7,7 @@ import {
   defaultExpiryBs,
   effectiveUnitCostPaisa,
   marginPercent,
+  purchaseUnitLevel,
   ratesFromPurchasePrice,
 } from "@/lib/purchase-entry";
 import { bsFromDbText, toAD } from "@/lib/bs";
@@ -81,5 +82,28 @@ describe("where a new line's expiry starts", () => {
     const now = new Date(2026, 6, 31); // 31 July 2026
     const ad = toAD(bsFromDbText(defaultExpiryBs(now)));
     expect([ad.getFullYear(), ad.getMonth(), ad.getDate()]).toEqual([2030, 6, 31]);
+  });
+});
+
+describe("the unit a purchase line starts in", () => {
+  const tsb = [{ level: 0 }, { level: 1 }, { level: 2 }]; // Tablet, Strip, Box
+
+  it("is the unit the medicine was last bought in", () => {
+    expect(purchaseUnitLevel(tsb, 2)).toBe(2);
+    expect(purchaseUnitLevel(tsb, 0)).toBe(0);
+  });
+
+  it("is the strip when it was never bought, not the box", () => {
+    expect(purchaseUnitLevel(tsb)).toBe(1);
+    expect(purchaseUnitLevel(tsb, null)).toBe(1);
+  });
+
+  it("falls back when the last unit no longer exists", () => {
+    expect(purchaseUnitLevel([{ level: 0 }, { level: 2 }], 1)).toBe(2);
+  });
+
+  it("is the only unit an item has", () => {
+    expect(purchaseUnitLevel([{ level: 0 }])).toBe(0);
+    expect(purchaseUnitLevel([])).toBe(0);
   });
 });

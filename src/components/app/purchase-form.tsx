@@ -17,6 +17,7 @@ import {
   defaultExpiryBs,
   effectiveUnitCostPaisa,
   marginPercent,
+  purchaseUnitLevel,
 } from "@/lib/purchase-entry";
 import { clampPercent, resolveBillDiscount, type DiscountMode } from "@/lib/discount";
 import { bsToDbText, today } from "@/lib/bs";
@@ -134,9 +135,12 @@ type PaidNow = "credit" | "full" | "part";
 export function PurchaseForm({
   items,
   suppliers,
+  lastUnits = {},
 }: {
   items: Item[];
   suppliers: Supplier[];
+  /** the unit each item was last bought in, by item id */
+  lastUnits?: Record<string, number>;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -165,6 +169,12 @@ export function PurchaseForm({
   const itemsById = useMemo(
     () => new Map(items.map((i) => [i.id, i])),
     [items],
+  );
+
+  // What the photo reader matches against, with the unit each was last bought in.
+  const photoItems = useMemo(
+    () => items.map((i) => ({ ...i, lastUnitLevel: lastUnits[i.id] })),
+    [items, lastUnits],
   );
 
   function setLine(i: number, patch: Partial<LineState>) {
@@ -207,11 +217,8 @@ export function PurchaseForm({
 
   function onItemChange(i: number, itemId: string) {
     const item = itemsById.get(itemId);
-    // default to the largest unit (usual purchase unit)
-    const topLevel = item
-      ? Math.max(...item.units.map((u) => u.level))
-      : 0;
-    setLine(i, { itemId, unitLevel: topLevel, sellRupees: priceOf(item, topLevel) });
+    const level = item ? purchaseUnitLevel(item.units, lastUnits[itemId]) : 0;
+    setLine(i, { itemId, unitLevel: level, sellRupees: priceOf(item, level) });
   }
 
   const totals = useMemo(() => {
@@ -348,7 +355,7 @@ export function PurchaseForm({
   return (
     <div className="flex flex-col gap-6">
       <section className="rounded-[10px] border border-line bg-cream-50 p-4">
-        <InvoicePhotoButton items={items} onDraft={applyDraft} />
+        <InvoicePhotoButton items={photoItems} onDraft={applyDraft} />
       </section>
 
       <section className="rounded-[10px] border border-line bg-cream-50 p-6">

@@ -3,6 +3,7 @@ import { requirePermission } from "@/lib/session";
 import { requireModulePage } from "@/lib/modules";
 import { listItems } from "@/lib/repos/items";
 import { listSuppliers } from "@/lib/repos/suppliers";
+import { lastPurchaseUnitLevels } from "@/lib/repos/purchases";
 import { PageShell } from "@/components/app/page-shell";
 import { PurchaseForm } from "@/components/app/purchase-form";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -12,9 +13,10 @@ import { PackagePlus } from "lucide-react";
 export default async function NewPurchasePage() {
   await requirePermission("purchases.manage");
   await requireModulePage("pharmacy");
-  const [items, suppliers] = await Promise.all([
+  const [items, suppliers, lastUnits] = await Promise.all([
     listItems(),
     listSuppliers(),
+    lastPurchaseUnitLevels(),
   ]);
 
   if (items.length === 0 || suppliers.length === 0) {
@@ -39,7 +41,7 @@ export default async function NewPurchasePage() {
 
   return (
     <PageShell title="New purchase">
-      <PurchaseForm items={items} suppliers={suppliers} />
+      <PurchaseForm items={items} suppliers={suppliers} lastUnits={lastUnits} />
     </PageShell>
   );
 }

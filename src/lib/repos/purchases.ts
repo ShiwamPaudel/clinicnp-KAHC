@@ -419,6 +419,19 @@ export async function createPurchaseReturn(
   return returnId;
 }
 
+/** The unit each item was last bought in, by item id. */
+export async function lastPurchaseUnitLevels(): Promise<Record<string, number>> {
+  // SQLite takes the bare column from the row holding the MAX().
+  const res = await db().execute(
+    `SELECT pl.item_id, pl.unit_level, MAX(p.created_at || pl.id) AS latest
+       FROM purchase_lines pl JOIN purchases p ON p.id = pl.purchase_id
+      GROUP BY pl.item_id`,
+  );
+  const out: Record<string, number> = {};
+  for (const r of res.rows) out[r.item_id as string] = Number(r.unit_level);
+  return out;
+}
+
 /** A line of a bill that still has stock to send back. */
 export interface ReturnableLine {
   batchId: string;

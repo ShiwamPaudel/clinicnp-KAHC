@@ -18,6 +18,25 @@ export function defaultExpiryBs(now: Date = new Date()): string {
 }
 
 /**
+ * The unit a new purchase line starts in: the one this medicine was last
+ * bought in, so a supplier who bills by the strip keeps getting strips.
+ * Never bought: the strip when there is one, else the biggest unit. It used
+ * to be the biggest always, and a bill of strips went in as boxes, ten times
+ * the stock (owner, 2083-09-11).
+ */
+export function purchaseUnitLevel(
+  units: { level: number }[],
+  lastBoughtLevel?: number | null,
+): number {
+  if (units.length === 0) return 0;
+  if (lastBoughtLevel != null && units.some((u) => u.level === lastBoughtLevel)) {
+    return lastBoughtLevel;
+  }
+  if (units.some((u) => u.level === 1)) return 1;
+  return Math.max(...units.map((u) => u.level));
+}
+
+/**
  * What one unit really cost: the bonus units and the line discount both make
  * each unit cheaper than the rate printed on the bill.
  */

@@ -366,7 +366,7 @@ describe("the draft that lands in the form", () => {
 
     const solay = draft.lines[0]!;
     expect(solay.itemId).toBe("a");
-    // The purchase unit is the biggest one the item has.
+    // Never bought before: the strip.
     expect(solay.unitLevel).toBe(1);
     expect(solay.qty).toBe("4");
     expect(solay.costRupees).toBe("323.27");

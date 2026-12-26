@@ -10,6 +10,7 @@
  */
 import { toBS, bsToDbText } from "@/lib/bs";
 import { paisaToRupees } from "@/lib/money";
+import { purchaseUnitLevel } from "@/lib/purchase-entry";
 import { matchItem, type MatchCandidate } from "./match";
 import type { ReadInvoice } from "./parse";
 
@@ -43,6 +44,8 @@ export interface Draft {
 
 export interface DraftItem extends MatchCandidate {
   units: { level: number }[];
+  /** the unit it was last bought in, if it ever was */
+  lastUnitLevel?: number;
 }
 
 /**
@@ -77,9 +80,8 @@ export function buildDraft(read: ReadInvoice, items: DraftItem[]): Draft {
     if (item) matched++;
     return {
       itemId: item?.id ?? "",
-      // The purchase unit is the biggest one, as it is when the box is used by
-      // hand: a supplier prices by the strip or the box, not by the tablet.
-      unitLevel: item ? Math.max(...item.units.map((u) => u.level)) : 0,
+      // The same unit the form starts a line in by hand.
+      unitLevel: item ? purchaseUnitLevel(item.units, item.lastUnitLevel) : 0,
       printedName: line.printedName,
       batchNo: line.batchNo,
       expiryDateBs: expiryMonthToBs(line.expiryAdMonth),
